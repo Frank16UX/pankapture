@@ -3,7 +3,12 @@ import Foundation
 /// A JSON value with **ordered** object keys, for building request bodies and
 /// schemas. Key order matters: providers that constrain output to a schema
 /// generate fields in the schema's order (e.g. `reason` before `from`/`to`).
+/// Shared by the AI clients and the agent tools (ADR-52).
 public indirect enum JSONValue: Sendable, Equatable {
+    public struct ParseError: Error, Sendable {
+        public var message: String
+    }
+
     case null
     case bool(Bool)
     case number(Double)
@@ -139,7 +144,7 @@ public indirect enum JSONValue: Sendable, Equatable {
         case let dictionary as [String: Any]:
             self = .object(try dictionary.keys.sorted().map { ($0, try JSONValue(foundation: dictionary[$0]!)) })
         default:
-            throw ProviderError.invalidResponse("Unexpected JSON value")
+            throw ParseError(message: "Unexpected JSON value")
         }
     }
 }

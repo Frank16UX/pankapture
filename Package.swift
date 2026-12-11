@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .executable(name: "Pankapture", targets: ["Pankapture"]),
         .executable(name: "pankapture-eval", targets: ["PankaptureEval"]),
+        .executable(name: "pankapture-mcp", targets: ["PankaptureMCP"]),
     ],
     targets: [
         // App shell: lifecycle, menu bar, settings, coordinators. Thin by design.
@@ -55,6 +56,14 @@ let package = Package(
         // Auto-edit analysis: pauses, fillers, repeats, retakes; rules + optional model pass.
         .target(name: "AutoEdit", dependencies: ["AppCore", "Transcription", "AIProviders"]),
 
+        // Agent tools (M11, ADR-52): MCP session, tool catalog, input checks, and the
+        // local socket between the helper and the app. No UI.
+        .target(name: "AgentTools", dependencies: ["AppCore"]),
+
+        // `pankapture-mcp`: the MCP server agents start over stdio; copied into
+        // `Contents/Helpers` and forwards each call to the running app.
+        .executableTarget(name: "PankaptureMCP", dependencies: ["AgentTools", "AppCore"]),
+
         // `make eval`: scores providers and prompts against labeled recordings (PRD §11).
         // A developer tool; not part of the app bundle.
         .executableTarget(name: "PankaptureEval", dependencies: ["AppCore", "Transcription", "AIProviders", "AutoEdit"]),
@@ -68,5 +77,6 @@ let package = Package(
         .testTarget(name: "VideoEditorTests", dependencies: ["VideoEditor", "AutoEdit", "Transcription", "AppCore"]),
         .testTarget(name: "AutoEditTests", dependencies: ["AutoEdit", "Transcription", "AIProviders", "AppCore"]),
         .testTarget(name: "PankaptureEvalTests", dependencies: ["PankaptureEval", "AutoEdit", "AIProviders", "Transcription", "AppCore"]),
+        .testTarget(name: "AgentToolsTests", dependencies: ["AgentTools", "PankaptureMCP", "AppCore"]),
     ]
 )

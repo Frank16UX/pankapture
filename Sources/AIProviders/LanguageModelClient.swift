@@ -1,3 +1,4 @@
+import AppCore
 import Foundation
 
 /// A request for JSON that follows `schema` (structured output).

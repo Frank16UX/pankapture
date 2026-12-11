@@ -51,6 +51,9 @@ if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
 fi
 # SwiftPM resource bundles (none yet; future targets with resources).
 find "$BIN_DIR" -maxdepth 1 -name "*.bundle" -exec cp -R {} "$APP/Contents/Resources/" \;
+# The MCP server agents start (AG-1, ADR-52); it forwards calls to the app.
+mkdir -p "$APP/Contents/Helpers"
+cp "$BIN_DIR/pankapture-mcp" "$APP/Contents/Helpers/pankapture-mcp"
 
 if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
   SIGN="$IDENTITY"
@@ -61,6 +64,8 @@ else
 fi
 
 echo "▸ Signing with: $SIGN"
+# Nested code first: the app's signature covers the signed helper.
+codesign --force --options runtime --timestamp=none --sign "$SIGN" "$APP/Contents/Helpers/pankapture-mcp"
 codesign --force --options runtime --timestamp=none \
   --entitlements "$ROOT/Resources/Pankapture.entitlements" \
   --sign "$SIGN" "$APP"
