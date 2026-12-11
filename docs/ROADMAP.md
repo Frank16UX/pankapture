@@ -155,3 +155,85 @@ Auto-edit, captions, voice cleanup, and camera backgrounds (PRD §5.11–5.12), 
    - [ ] Pick the default provider from the test split (PRD §11.7); record it as an ADR
 
 **QA:** a 15 min recording with about 400 cuts plays smoothly; joins don't click; deliberate pauses survive Tight pacing; a camera background on the M1 preview.
+
+---
+
+# v2
+
+Four milestones, built in this order, each its own pull request. Requirements are in PRD §5.13–5.17; the designs are ADR-48–ADR-55, [AGENT-TOOLS.md](AGENT-TOOLS.md) and [SHARING.md](SHARING.md).
+
+## M9 · Smart zoom
+
+Zooms follow focused work instead of every click (PRD §5.13, ADR-48, ADR-49).
+
+1. **Activity log** (REC-16)
+   - [ ] Pointer path at up to 60 Hz while it moves, in a binary file beside the sidecar (ADR-48)
+   - [ ] Click context from the window list at click time: menu bar, Dock, title bar, app switch
+   - [ ] Typing times (with Accessibility), scrolls, drags, front-app switches; sidecar version 2, older files still decode
+2. **Suggester** (pure, unit-tested)
+   - [ ] Attention events and filters (ZM-1); sessions and ranges (ZM-2); clicks-only recordings through screen activity (ZM-7)
+   - [ ] `make eval-zoom` on a few labeled recordings (ZM-8)
+3. **Follow camera**
+   - [ ] Auto and Manual zooms: dead zone, smoothing, clamping to the frame, holding while typing (ZM-3); the camera path computed once per edit and cached in the render plan
+   - [ ] Timing, Instant, animation speed, full at the start (ZM-4)
+4. **Editor**
+   - [ ] Zoom lane: split, duplicate, turn off, apply level to all, remove automatic zooms (ZM-5)
+   - [ ] Zoom pane: Auto or Manual, level, sensitivity (ZM-6)
+
+**QA:** a 5 min walkthrough with app switches, Dock clicks, typing and scrolling gets no zoom on chrome clicks, and zooms pan instead of bouncing out and in; the preview keeps its frame rate with follow zooms on the M1.
+
+## M10 · Imported media
+
+Clips cover the screen, the whole frame or the camera; a phone or camera take syncs by sound (PRD §5.14, ADR-50, ADR-51).
+
+1. **Model and storage**
+   - [ ] Media layer in the project; copies in `Media/`; GIFs turned into movies on import (ADR-50)
+   - [ ] Import by drag or ⌘I; Media pane (MD-1)
+   - [ ] Media lane: place, move, trim, slip, split, delete (MD-2)
+2. **Rendering**
+   - [ ] Screen, Full Frame and Camera clips; Fit or Fill; crossfades (MD-3); preview and exports (MD-7)
+   - [ ] Imported camera everywhere, only for Camera Only, or for ranges (MD-4)
+3. **Sync**
+   - [ ] Sync to Recording by sound, with confidence and drift correction; frame nudges (MD-5, ADR-51)
+   - [ ] Clip sound in place of the microphone (MD-6)
+4. **Extras**
+   - [ ] Picture push-in (MD-8)
+
+**QA:** a phone video filmed alongside a 15 min recording syncs within a frame at its start and its end; the preview holds 30 fps on the M1 with a camera clip and background removal; picture and GIF clips in MP4 and GIF exports.
+
+## M11 · Agent tools
+
+Claude Code edits recordings live in the editor through a local MCP server (PRD §5.15, ADR-52, [AGENT-TOOLS.md](AGENT-TOOLS.md)).
+
+1. **Bridge**
+   - [ ] `AgentTools` module: wire types, tool schemas, input checks
+   - [ ] `pankapture-mcp` helper in `Contents/Helpers`: MCP over stdio, local socket with a peer check, opens the app when needed (AG-1)
+   - [ ] Settings ▸ Agents: on or off, Add to Claude Code, configuration for other clients (AG-2)
+2. **Tools**
+   - [ ] Read: recordings, edit state, transcript, activity, frames, contact sheet (AG-3)
+   - [ ] Edit: every editor feature through the editor's edit funnel, one undo step per call; agent indicator with Stop (AG-4, AG-5)
+   - [ ] Save; export with progress; sharing behind an in-app confirmation (AG-6)
+   - [ ] Plain-language refusals (AG-7)
+3. **Plugin**
+   - [ ] Claude Code plugin with an editing skill, in `agents/claude-code/`
+
+**QA:** Claude Code tightens a real 10 min recording, adds zooms and captions, and exports it; every step undoes from the Edit menu; after Stop, the next call is refused.
+
+## M12 · Chapters and sharing
+
+Chapters and covers made on the Mac, an HLS upload, and an owner-only site on Cloudflare (PRD §5.16–5.17, ADR-53–ADR-55, [SHARING.md](SHARING.md)).
+
+**Before M12:** benchmark encoding every version on the M4 Pro (SHARING §9); create the Cloudflare and Neon accounts.
+
+1. **In the app**
+   - [ ] Chapters, title and summary (CH-1, CH-2, AI-9); chapters in MP4s (CH-3); cover template (CH-4)
+   - [ ] Every version in one pass, scrub previews, captions, the download MP4 (SH-2, SH-8)
+   - [ ] Connect a site and keep a device token (SH-1); an upload queue that resumes (SH-3); access settings (SH-4); update in place (SH-5)
+   - [ ] History badges and actions (SH-6); comment notifications (SH-7); upload and comments in the agent tools (AG-6, AG-8)
+2. **Site** (`web/`)
+   - [ ] Workers app, R2 bucket, Neon schema, owner sign-in with sign-up closed (WEB-1)
+   - [ ] Upload API with presigned URLs; media served only with a signed cookie (WEB-9)
+   - [ ] Videos page (WEB-2); watch page and player (WEB-3, WEB-4); access (WEB-5); comments (WEB-6); download (WEB-7); link previews (WEB-8)
+   - [ ] `web.yml` workflow: checks on pull requests, deploy on `main`; the Mac release ignores `web/**` (ADR-55)
+
+**QA:** share a 15 min 4K recording: the link plays at 1080p while the rest uploads; an invited-only video opens only with a personal link; password and expiry; a comment from a phone; download; the bill after the first month.
