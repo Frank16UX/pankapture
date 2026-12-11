@@ -50,6 +50,12 @@ public enum AppPaths {
         applicationSupport.appendingPathComponent("Recordings/Sources", isDirectory: true)
     }
 
+    /// Copies of pictures and movies imported into the video editor, GIFs
+    /// as movies (PRD MD-1, ADR-50).
+    public static var media: URL {
+        applicationSupport.appendingPathComponent("Media", isDirectory: true)
+    }
+
     /// The file to edit for `url`: its layered original, if there is one.
     public static func editableRecording(for url: URL) -> URL {
         let source = recordingSources.appendingPathComponent(url.lastPathComponent)

@@ -8,7 +8,7 @@ import SwiftUI
 /// edit is scanned and applied on its own; a rail on the trailing edge
 /// switches them.
 enum InspectorSection: String, CaseIterable, Identifiable {
-    case autoEdit, transcript, captions, background, zoom, speed, camera, audio, cuts
+    case autoEdit, transcript, captions, background, zoom, speed, camera, audio, cuts, media
 
     var id: String { rawValue }
 
@@ -23,6 +23,7 @@ enum InspectorSection: String, CaseIterable, Identifiable {
         case .camera: "Camera"
         case .audio: "Audio"
         case .cuts: "Cuts"
+        case .media: "Media"
         }
     }
 
@@ -37,6 +38,7 @@ enum InspectorSection: String, CaseIterable, Identifiable {
         case .camera: "web.camera"
         case .audio: "waveform"
         case .cuts: "scissors"
+        case .media: "photo.on.rectangle.angled"
         }
     }
 }
@@ -52,7 +54,7 @@ extension VideoEditorModel {
         InspectorSection.allCases.filter { section in
             switch section {
             case .autoEdit, .transcript, .captions: isAutoEditAvailable
-            case .camera: media?.camera != nil
+            case .camera: media?.camera != nil || project.hasCameraClips
             default: true
             }
         }
@@ -70,6 +72,7 @@ extension VideoEditorModel {
         case .speed: !project.speedSegments.isEmpty
         case .audio: project.voice?.isActive == true
         case .cuts: !project.cuts.isEmpty
+        case .media: !project.clips.isEmpty
         }
     }
 
@@ -138,6 +141,7 @@ struct InspectorView: View {
         case .camera: form { CameraSection(model: model) }
         case .audio: form { AudioSection(model: model) }
         case .cuts: form { CutsSection(model: model) }
+        case .media: form { MediaSection(model: model) }
         }
     }
 
@@ -434,8 +438,8 @@ private struct BackgroundSection: View {
     }
 }
 
-/// A small preview of a background picture or the first frame of a movie.
-private struct MediaThumbnail: View {
+/// A small preview of a picture or the first frame of a movie.
+struct MediaThumbnail: View {
     let url: URL
     let isVideo: Bool
     @State private var image: CGImage?

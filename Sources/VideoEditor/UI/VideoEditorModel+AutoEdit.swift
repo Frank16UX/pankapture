@@ -226,6 +226,7 @@ extension VideoEditorModel {
         selectedCut = nil
         selectedZoomID = nil
         selectedCameraLayoutID = nil
+        selectedClipID = nil
         transcriptSelection = nil
         selectedAutoItem = item
         inspectorSection = .autoEdit
