@@ -152,7 +152,8 @@ private struct ZoomRectEditor: View {
                     dx: value.translation.width / video.width,
                     dy: value.translation.height / video.height
                 )
-                updated.isAutomatic = false
+                // Choosing the area by hand makes the zoom stay on it (ZM-3).
+                updated.mode = .fixed
                 model.edit { $0.updateZoom(updated) }
             }
             .onEnded { _ in
@@ -178,7 +179,6 @@ private struct ZoomRectEditor: View {
                 let scale = (1 / max(0.01, 2 * half)).clamped(to: ZoomSegment.scaleRange)
                 var updated = zoom
                 updated.rect = ZoomSegment.rect(center: center, scale: scale)
-                updated.isAutomatic = false
                 model.edit { $0.updateZoom(updated) }
             }
             .onEnded { _ in

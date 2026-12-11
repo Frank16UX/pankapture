@@ -48,6 +48,8 @@ public enum CompositionBuilder {
         public var includeMutedAudio: Bool
         /// The preview separates the camera background faster and coarser.
         public var cameraMatteQuality: CameraMatte.Quality
+        /// Where follow zooms look (`FollowCamera`); without them they stay put.
+        public var zoomPaths: ZoomPaths
 
         public init(
             shortSideCap: Double? = nil,
@@ -58,7 +60,8 @@ public enum CompositionBuilder {
             zoomEnabled: Bool = true,
             forceVideoComposition: Bool = true,
             includeMutedAudio: Bool = false,
-            cameraMatteQuality: CameraMatte.Quality = .balanced
+            cameraMatteQuality: CameraMatte.Quality = .balanced,
+            zoomPaths: ZoomPaths = [:]
         ) {
             self.shortSideCap = shortSideCap
             self.shortSide = shortSide
@@ -69,9 +72,10 @@ public enum CompositionBuilder {
             self.forceVideoComposition = forceVideoComposition
             self.includeMutedAudio = includeMutedAudio
             self.cameraMatteQuality = cameraMatteQuality
+            self.zoomPaths = zoomPaths
         }
 
-        public static func preview(frameRate: Double, zoomEnabled: Bool = true) -> Options {
+        public static func preview(frameRate: Double, zoomEnabled: Bool = true, zoomPaths: ZoomPaths = [:]) -> Options {
             // Cap the preview canvas: the window is never larger than this, and
             // the GPU work per frame drops a lot for Retina-sized recordings.
             Options(
@@ -80,7 +84,8 @@ public enum CompositionBuilder {
                 zoomEnabled: zoomEnabled,
                 forceVideoComposition: false,
                 includeMutedAudio: true,
-                cameraMatteQuality: .fast
+                cameraMatteQuality: .fast,
+                zoomPaths: zoomPaths
             )
         }
     }
@@ -241,7 +246,8 @@ public enum CompositionBuilder {
             backgroundOrientation: background?.orientation ?? .up,
             hasCameraTrack: cameraTrack != nil,
             cameraOrientation: source.camera?.orientation ?? .up,
-            cameraMatteQuality: options.cameraMatteQuality
+            cameraMatteQuality: options.cameraMatteQuality,
+            zoomPaths: options.zoomPaths
         )
         let videoComposition = makeVideoComposition(
             plan: plan,

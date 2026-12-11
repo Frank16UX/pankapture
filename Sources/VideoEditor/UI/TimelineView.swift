@@ -825,12 +825,14 @@ private struct ZoomLane: View {
         let isSelected = model.selectedZoomID == zoom.id
         let isActive = isSelected || hoveredZoomID == zoom.id
         let shown = scale.block(zoom.range, minimumWidth: EdgeHandle.width * 2)
+        let icon = !zoom.isEnabled ? "eye.slash" : zoom.mode == .follow ? "cursorarrow.motionlines" : "plus.magnifyingglass"
         return RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(Color.purple.opacity(isSelected ? 0.95 : 0.6))
-            .strokeBorder(isSelected ? Color.white : .clear, lineWidth: 2)
+            .fill(Color.purple.opacity(!zoom.isEnabled ? 0.25 : isSelected ? 0.95 : 0.6))
+            .strokeBorder(isSelected ? Color.white : zoom.isEnabled ? .clear : Color.purple.opacity(0.8),
+                          style: StrokeStyle(lineWidth: isSelected ? 2 : 1, dash: zoom.isEnabled || isSelected ? [] : [3, 2]))
             .overlay(alignment: .leading) {
                 if shown.visibleWidth > 56 {
-                    Label(String(format: "%.1f×", zoom.scale), systemImage: zoom.isAutomatic ? "cursorarrow.click" : "plus.magnifyingglass")
+                    Label(String(format: "%.1f×", zoom.scale), systemImage: icon)
                         .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -855,15 +857,55 @@ private struct ZoomLane: View {
             }
             .gesture(moveGesture(zoom))
             .simultaneousGesture(TapGesture().onEnded { select(zoom) })
-            .help("Drag to move. Drag the ends to change the duration. ⌫ removes it.")
+            .contextMenu { zoomMenu(zoom) }
+            .help("Drag to move. Drag the ends to change the duration. ⌫ removes it. Control-click for more.")
             .accessibilityElement()
-            .accessibilityLabel("Zoom \(String(format: "%.1f", zoom.scale))× from \(Format.time(zoom.range.start)) to \(Format.time(zoom.range.end))")
+            .accessibilityLabel(zoomDescription(zoom))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select(zoom) }
+            .accessibilityAction(named: "Split at Playhead") { model.splitZoom(zoom.id) }
+            .accessibilityAction(named: "Duplicate") { model.duplicateZoom(zoom.id) }
+            .accessibilityAction(named: zoom.isEnabled ? "Turn Off" : "Turn On") { model.setZoomEnabled(!zoom.isEnabled, id: zoom.id) }
             .accessibilityAction(named: "Remove") {
                 select(zoom)
                 model.removeSelectedZoom()
             }
+    }
+
+    private func zoomDescription(_ zoom: ZoomSegment) -> String {
+        var text = "\(zoom.mode == .follow ? "Auto" : "Manual") zoom \(String(format: "%.1f", zoom.scale))× from \(Format.time(zoom.range.start)) to \(Format.time(zoom.range.end))"
+        if !zoom.isEnabled { text += ", off" }
+        return text
+    }
+
+    /// The zoom lane's commands (PRD ZM-5).
+    @ViewBuilder
+    private func zoomMenu(_ zoom: ZoomSegment) -> some View {
+        Button("Split at Playhead", systemImage: "scissors") { model.splitZoom(zoom.id) }
+            .disabled(!(model.playhead > zoom.range.start + ZoomSegment.minimumDuration && model.playhead < zoom.range.end - ZoomSegment.minimumDuration))
+        Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateZoom(zoom.id) }
+        Button(zoom.isEnabled ? "Turn Off" : "Turn On", systemImage: zoom.isEnabled ? "eye.slash" : "eye") {
+            model.setZoomEnabled(!zoom.isEnabled, id: zoom.id)
+        }
+        Picker("Position", selection: Binding(
+            get: { zoom.mode },
+            set: { mode in model.updateZoom(zoom.id) { $0.mode = mode } }
+        )) {
+            Text("Auto: Follow the Pointer").tag(ZoomSegment.Mode.follow)
+            Text("Manual: Stay on the Area").tag(ZoomSegment.Mode.fixed)
+        }
+        .disabled(model.pointerPath.isEmpty && zoom.mode == .fixed)
+        Divider()
+        Button("Apply \(String(format: "%.1f×", zoom.scale)) to All Zooms", systemImage: "arrow.up.left.and.arrow.down.right") {
+            model.applyZoomScaleToAll(from: zoom.id)
+        }
+        Button("Remove Automatic Zooms", systemImage: "wand.and.stars.inverse") { model.removeAutomaticZooms() }
+            .disabled(!model.project.zooms.contains(where: \.isReplaceable))
+        Divider()
+        Button("Remove Zoom", systemImage: "trash", role: .destructive) {
+            select(zoom)
+            model.removeSelectedZoom()
+        }
     }
 
     private func select(_ zoom: ZoomSegment) {
@@ -898,7 +940,6 @@ private struct ZoomLane: View {
                         } else {
                             updated.range.end = max(time, start.range.start + ZoomSegment.minimumDuration)
                         }
-                        updated.isAutomatic = false
                         model.edit { $0.updateZoom(updated) }
                     }
                     .onEnded { _ in

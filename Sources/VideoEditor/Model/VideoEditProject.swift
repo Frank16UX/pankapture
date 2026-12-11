@@ -14,22 +14,68 @@ public struct ZoomSegment: Codable, Hashable, Sendable, Identifiable {
     public var rect: CGRect
     /// Seconds spent easing in at the start and out at the end.
     public var easeDuration: Double
-    /// Created by auto-zoom (VE-5); re-running auto-zoom replaces these only.
+    /// Created by auto-zoom (VE-5); re-running auto-zoom replaces these only
+    /// while `isUserAdjusted` is false.
     public var isAutomatic: Bool
+    /// **Follow** moves the view with the pointer (PRD ZM-3, ADR-49); **fixed**
+    /// keeps `rect`. Zooms saved before smart zoom decode as fixed.
+    public var mode: Mode
+    /// Jumps in and out without animating (ZM-4).
+    public var isInstant: Bool
+    /// Turned off on the timeline without deleting it (ZM-5).
+    public var isEnabled: Bool
+    /// The user changed this automatic zoom, so re-running auto zoom keeps it (ZM-5).
+    public var isUserAdjusted: Bool
+
+    public enum Mode: String, Codable, Hashable, Sendable, CaseIterable {
+        /// "Auto" in the editor: the view follows the pointer.
+        case follow
+        /// "Manual": the view stays on `rect`.
+        case fixed
+    }
 
     public init(
         id: UUID = UUID(),
         range: TimeRange,
         rect: CGRect,
         easeDuration: Double = ZoomSegment.defaultEase,
-        isAutomatic: Bool = false
+        isAutomatic: Bool = false,
+        mode: Mode = .fixed,
+        isInstant: Bool = false,
+        isEnabled: Bool = true,
+        isUserAdjusted: Bool = false
     ) {
         self.id = id
         self.range = range
         self.rect = rect
         self.easeDuration = easeDuration
         self.isAutomatic = isAutomatic
+        self.mode = mode
+        self.isInstant = isInstant
+        self.isEnabled = isEnabled
+        self.isUserAdjusted = isUserAdjusted
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, range, rect, easeDuration, isAutomatic, mode, isInstant, isEnabled, isUserAdjusted
+    }
+
+    /// Keys added for smart zoom are optional, so older projects open.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        range = try container.decode(TimeRange.self, forKey: .range)
+        rect = try container.decode(CGRect.self, forKey: .rect)
+        easeDuration = try container.decode(Double.self, forKey: .easeDuration)
+        isAutomatic = try container.decode(Bool.self, forKey: .isAutomatic)
+        mode = try container.decodeIfPresent(Mode.self, forKey: .mode) ?? .fixed
+        isInstant = try container.decodeIfPresent(Bool.self, forKey: .isInstant) ?? false
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        isUserAdjusted = try container.decodeIfPresent(Bool.self, forKey: .isUserAdjusted) ?? false
+    }
+
+    /// An automatic zoom auto zoom may replace.
+    public var isReplaceable: Bool { isAutomatic && !isUserAdjusted }
 
     public static let defaultEase: Double = 0.5
     public static let defaultScale: Double = 2
@@ -52,6 +98,64 @@ public struct ZoomSegment: Codable, Hashable, Sendable, Identifiable {
         return ZoomMath.clampInsideFrame(
             CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
         )
+    }
+}
+
+/// Project-wide zoom choices (PRD ZM-4, ZM-6). `nil` in projects saved before
+/// smart zoom: their zooms keep easing the old way (each zoom's own ease,
+/// symmetric), so they look as they did.
+public struct ZoomSettings: Codable, Hashable, Sendable {
+    public var animation: Animation
+    /// Each zoom is already fully in at its start: the zoom-in happens just
+    /// before, so the action is close up from its first moment.
+    public var startsFull: Bool
+    /// How readily auto zoom suggests zooms.
+    public var sensitivity: ZoomSensitivity
+    /// Magnification of new zooms (auto and added).
+    public var defaultScale: Double
+
+    public init(animation: Animation = .standard, startsFull: Bool = false, sensitivity: ZoomSensitivity = .balanced, defaultScale: Double = ZoomSegment.defaultScale) {
+        self.animation = animation
+        self.startsFull = startsFull
+        self.sensitivity = sensitivity
+        self.defaultScale = defaultScale
+    }
+
+    public static let standard = ZoomSettings()
+
+    private enum CodingKeys: String, CodingKey { case animation, startsFull, sensitivity, defaultScale }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        animation = try container.decodeIfPresent(Animation.self, forKey: .animation) ?? .standard
+        startsFull = try container.decodeIfPresent(Bool.self, forKey: .startsFull) ?? false
+        sensitivity = try container.decodeIfPresent(ZoomSensitivity.self, forKey: .sensitivity) ?? .balanced
+        defaultScale = try container.decodeIfPresent(Double.self, forKey: .defaultScale) ?? ZoomSegment.defaultScale
+    }
+
+    /// How fast zooms move in and out (ADR-49).
+    public enum Animation: String, Codable, Hashable, Sendable, CaseIterable {
+        case calm
+        case standard
+        case quick
+
+        /// Seconds to zoom in.
+        public var easeIn: Double {
+            switch self {
+            case .calm: 0.6
+            case .standard: 0.4
+            case .quick: 0.25
+            }
+        }
+
+        /// Seconds to zoom out: a little slower than in, which reads as calmer.
+        public var easeOut: Double {
+            switch self {
+            case .calm: 0.8
+            case .standard: 0.6
+            case .quick: 0.4
+            }
+        }
     }
 }
 
@@ -121,6 +225,9 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
     /// Removed middle segments, in source seconds (VE-3). Kept merged and sorted.
     public var cuts: [TimeRange]
     public var zooms: [ZoomSegment]
+    /// Zoom animation, sensitivity and default level (PRD ZM-4, ZM-6); `nil`
+    /// in projects saved before smart zoom (see `ZoomSettings`).
+    public var zoomSettings: ZoomSettings?
     public var speedSegments: [SpeedSegment]
     public var background: VideoBackground
     public var trackVolumes: TrackVolumes
@@ -152,6 +259,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         trim: TimeRange? = nil,
         cuts: [TimeRange] = [],
         zooms: [ZoomSegment] = [],
+        zoomSettings: ZoomSettings? = nil,
         speedSegments: [SpeedSegment] = [],
         background: VideoBackground = VideoBackground(),
         trackVolumes: TrackVolumes = TrackVolumes(),
@@ -170,6 +278,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         self.trim = trim ?? TimeRange(start: 0, end: sourceDuration)
         self.cuts = cuts
         self.zooms = zooms
+        self.zoomSettings = zoomSettings
         self.speedSegments = speedSegments
         self.background = background
         self.trackVolumes = trackVolumes
@@ -185,7 +294,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case version, sourceURL, sourceDuration, trim, cuts, zooms, speedSegments, background, trackVolumes
-        case zoomFillsFrame, splits, camera, cameraLayouts, autoEdit, transcript, captions, voice
+        case zoomFillsFrame, splits, camera, cameraLayouts, autoEdit, transcript, captions, voice, zoomSettings
     }
 
     /// Keys added after version 1 are optional, so older saved projects open.
@@ -201,6 +310,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         background = try container.decode(VideoBackground.self, forKey: .background)
         trackVolumes = try container.decode(TrackVolumes.self, forKey: .trackVolumes)
         zoomFillsFrame = try container.decodeIfPresent(Bool.self, forKey: .zoomFillsFrame) ?? false
+        zoomSettings = try container.decodeIfPresent(ZoomSettings.self, forKey: .zoomSettings)
         splits = try container.decodeIfPresent([Double].self, forKey: .splits) ?? []
         camera = try container.decodeIfPresent(CameraOverlay.self, forKey: .camera)
         cameraLayouts = try container.decodeIfPresent([CameraLayoutSegment].self, forKey: .cameraLayouts) ?? []
@@ -239,7 +349,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         sidecar: RecordingSidecar? = nil,
         cameraBackground: CameraBackground = .savedDefault()
     ) -> VideoEditProject {
-        var project = VideoEditProject(sourceURL: source.url, sourceDuration: source.duration)
+        var project = VideoEditProject(sourceURL: source.url, sourceDuration: source.duration, zoomSettings: .standard)
         if source.camera != nil {
             var camera = (sidecar ?? RecordingSidecar.load(for: source.url))?.camera.map(CameraOverlay.init) ?? .standard
             camera.background = cameraBackground
@@ -391,26 +501,39 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
 
     // MARK: Zooms
 
-    /// Adds a manual zoom centered in the frame starting at `time`.
+    /// Zoom choices in effect: the saved ones, or the defaults.
+    public var effectiveZoomSettings: ZoomSettings { zoomSettings ?? .standard }
+
+    /// Adds a zoom centered on `center` starting at `time`, at the project's
+    /// default level. `mode` is `.follow` when the recording has a pointer path.
     @discardableResult
-    public mutating func addZoom(at time: Double, duration: Double = 3, center: CGPoint = CGPoint(x: 0.5, y: 0.5)) -> ZoomSegment {
+    public mutating func addZoom(
+        at time: Double,
+        duration: Double = 3,
+        center: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        mode: ZoomSegment.Mode = .fixed
+    ) -> ZoomSegment {
         let start = time.clamped(to: 0...max(0, sourceDuration - ZoomSegment.minimumDuration))
         let end = min(sourceDuration, start + duration)
         let zoom = ZoomSegment(
             range: TimeRange(start: start, end: end),
-            rect: ZoomSegment.rect(center: center, scale: ZoomSegment.defaultScale)
+            rect: ZoomSegment.rect(center: center, scale: effectiveZoomSettings.defaultScale),
+            mode: mode
         )
         zooms.append(zoom)
         zooms.sort { $0.range.start < $1.range.start }
         return zoom
     }
 
+    /// Replaces the zoom with the same ID. Changing an automatic zoom marks it
+    /// adjusted, so re-running auto zoom keeps it (ZM-5).
     public mutating func updateZoom(_ zoom: ZoomSegment) {
         guard let index = zooms.firstIndex(where: { $0.id == zoom.id }) else { return }
         var zoom = zoom
         zoom.range.start = zoom.range.start.clamped(to: 0...sourceDuration)
         zoom.range.end = zoom.range.end.clamped(to: zoom.range.start...sourceDuration)
         zoom.rect = ZoomMath.clampInsideFrame(zoom.rect)
+        if zoom.isAutomatic, zoom != zooms[index] { zoom.isUserAdjusted = true }
         zooms[index] = zoom
         zooms.sort { $0.range.start < $1.range.start }
     }
@@ -419,14 +542,77 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         zooms.removeAll { $0.id == id }
     }
 
-    /// Replaces previous automatic zooms with `suggestions`, keeping manual
-    /// zooms and dropping suggestions that overlap them.
-    public mutating func applyAutoZooms(_ suggestions: [ZoomSegment]) {
-        let manual = zooms.filter { !$0.isAutomatic }
-        let accepted = suggestions.filter { suggestion in
-            !manual.contains { $0.range.overlaps(suggestion.range) }
+    /// Splits a zoom in two at `time` (ZM-5). Each half keeps the zoom's
+    /// settings; nothing happens unless both halves are long enough.
+    @discardableResult
+    public mutating func splitZoom(id: ZoomSegment.ID, at time: Double) -> ZoomSegment? {
+        guard let index = zooms.firstIndex(where: { $0.id == id }) else { return nil }
+        let zoom = zooms[index]
+        guard time - zoom.range.start >= ZoomSegment.minimumDuration,
+              zoom.range.end - time >= ZoomSegment.minimumDuration else { return nil }
+        var first = zoom
+        first.range.end = time
+        var second = zoom
+        second.id = UUID()
+        second.range.start = time
+        if zoom.isAutomatic {
+            first.isUserAdjusted = true
+            second.isUserAdjusted = true
         }
-        zooms = (manual + accepted).sorted { $0.range.start < $1.range.start }
+        zooms[index] = first
+        zooms.append(second)
+        zooms.sort { $0.range.start < $1.range.start }
+        return second
+    }
+
+    /// A copy of a zoom placed right after it, where there's room (ZM-5).
+    @discardableResult
+    public mutating func duplicateZoom(id: ZoomSegment.ID) -> ZoomSegment? {
+        guard let zoom = zooms.first(where: { $0.id == id }) else { return nil }
+        let start = zoom.range.end
+        let end = min(sourceDuration, start + zoom.range.duration)
+        guard end - start >= ZoomSegment.minimumDuration else { return nil }
+        var copy = zoom
+        copy.id = UUID()
+        copy.range = TimeRange(start: start, end: end)
+        copy.isAutomatic = false
+        copy.isUserAdjusted = false
+        zooms.append(copy)
+        zooms.sort { $0.range.start < $1.range.start }
+        return copy
+    }
+
+    /// Turns a zoom off or on without deleting it (ZM-5).
+    public mutating func setZoomEnabled(_ isEnabled: Bool, id: ZoomSegment.ID) {
+        guard let zoom = zooms.first(where: { $0.id == id }), zoom.isEnabled != isEnabled else { return }
+        var updated = zoom
+        updated.isEnabled = isEnabled
+        updateZoom(updated)
+    }
+
+    /// Gives every zoom `scale`, each keeping its center (ZM-5).
+    public mutating func applyZoomScaleToAll(_ scale: Double) {
+        let scale = scale.clamped(to: ZoomSegment.scaleRange)
+        for zoom in zooms where abs(zoom.scale - scale) > 1e-9 {
+            var updated = zoom
+            updated.rect = ZoomSegment.rect(center: zoom.center, scale: scale)
+            updateZoom(updated)
+        }
+    }
+
+    /// Removes the automatic zooms the user hasn't changed (ZM-5).
+    public mutating func removeAutomaticZooms() {
+        zooms.removeAll(where: \.isReplaceable)
+    }
+
+    /// Replaces the automatic zooms the user hasn't changed with
+    /// `suggestions`, dropping suggestions that overlap the zooms that stay.
+    public mutating func applyAutoZooms(_ suggestions: [ZoomSegment]) {
+        let kept = zooms.filter { !$0.isReplaceable }
+        let accepted = suggestions.filter { suggestion in
+            !kept.contains { $0.range.overlaps(suggestion.range) }
+        }
+        zooms = (kept + accepted).sorted { $0.range.start < $1.range.start }
     }
 
     // MARK: Speed

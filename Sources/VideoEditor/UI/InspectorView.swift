@@ -1,3 +1,4 @@
+import AutoEdit
 import AVFoundation
 import DesignSystem
 import ImageIO
@@ -496,53 +497,80 @@ private struct Swatch: View {
 private struct ZoomSection: View {
     @Bindable var model: VideoEditorModel
 
+    private var settings: ZoomSettings { model.project.effectiveZoomSettings }
+
     var body: some View {
         if let zoom = model.selectedZoom {
-            Section("Selected Zoom") {
-                EditSlider(model: model, title: "Scale", value: zoom.scale, range: ZoomSegment.scaleRange,
-                           format: { String(format: "%.1f×", $0) }) { project, scale in
-                    var updated = zoom
-                    updated.rect = ZoomSegment.rect(center: zoom.center, scale: scale)
-                    updated.isAutomatic = false
-                    project.updateZoom(updated)
+            SelectedZoomSection(model: model, zoom: zoom)
+        }
+        Section("Auto Zoom") {
+            HStack(spacing: PK.Spacing.s) {
+                Button("Auto Zoom", systemImage: "wand.and.stars", action: model.applyAutoZoom)
+                    .disabled(!model.canAutoZoom || model.isFindingZooms)
+                    .help("Adds zooms where you worked: clicks that changed something, typing and dragging. Replaces automatic zooms you haven't changed.")
+                if model.isFindingZooms {
+                    ProgressView().controlSize(.small)
+                    Text("Reading the recording…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                EditSlider(model: model, title: "Duration", value: zoom.range.duration,
-                           range: ZoomSegment.minimumDuration...max(ZoomSegment.minimumDuration + 0.1, model.duration - zoom.range.start),
-                           format: { String(format: "%.1fs", $0) }) { project, duration in
-                    var updated = zoom
-                    updated.range.end = zoom.range.start + duration
-                    updated.isAutomatic = false
-                    project.updateZoom(updated)
-                }
-                EditSlider(model: model, title: "Ease", value: zoom.easeDuration, range: ZoomSegment.easeRange,
-                           format: { String(format: "%.1fs", $0) }) { project, ease in
-                    var updated = zoom
-                    updated.easeDuration = ease
-                    project.updateZoom(updated)
-                }
-                Text("Drag the rectangle in the preview to choose the zoomed area. Drag the zoom's ends in the timeline to change when it starts and stops.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Remove Zoom", systemImage: "trash", role: .destructive, action: model.removeSelectedZoom)
-                    .help("Remove Zoom — ⌫")
+            }
+            Picker("Suggest", selection: Binding(
+                get: { settings.sensitivity },
+                set: { value in model.updateZoomSettings { $0.sensitivity = value } }
+            )) {
+                Text("Fewer Zooms").tag(ZoomSensitivity.fewer)
+                Text("Balanced").tag(ZoomSensitivity.balanced)
+                Text("More Zooms").tag(ZoomSensitivity.more)
+            }
+            EditSlider(model: model, title: "Level", value: settings.defaultScale, range: ZoomSegment.scaleRange,
+                       format: { String(format: "%.1f×", $0) }) { project, scale in
+                var updated = project.effectiveZoomSettings
+                updated.defaultScale = scale
+                project.zoomSettings = updated
+            }
+            Text(activityNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if model.project.zooms.contains(where: \.isReplaceable) {
+                Button("Remove Automatic Zooms", systemImage: "wand.and.stars.inverse", action: model.removeAutomaticZooms)
+                    .help("Removes the automatic zooms you haven't changed")
             }
         }
         Section("Add Zooms") {
             Button("Add Zoom at Playhead", systemImage: "plus.magnifyingglass", action: model.addZoomAtPlayhead)
                 .help("Add Zoom — Z")
-            Button("Auto Zoom from Clicks", systemImage: "wand.and.stars", action: model.applyAutoZoom)
-                .disabled(model.clickCount == 0)
-                .help("Adds zooms that follow the clicks recorded with this video")
-            Text(model.clickCount == 0 ? "No click data was recorded with this video." : "\(model.clickCount) recorded clicks.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if model.selectedZoom == nil, !model.project.zooms.isEmpty {
-                Text("Click a zoom on the timeline to edit it.")
+                Text("Click a zoom on the timeline to edit it. Control-click it to split, duplicate or turn it off.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-        Section {
+        Section("Animation") {
+            if model.project.zoomSettings != nil {
+                Picker("Speed", selection: Binding(
+                    get: { settings.animation },
+                    set: { value in model.updateZoomSettings { $0.animation = value } }
+                )) {
+                    Text("Calm").tag(ZoomSettings.Animation.calm)
+                    Text("Standard").tag(ZoomSettings.Animation.standard)
+                    Text("Quick").tag(ZoomSettings.Animation.quick)
+                }
+                .pickerStyle(.segmented)
+                Toggle(isOn: Binding(
+                    get: { settings.startsFull },
+                    set: { value in model.updateZoomSettings { $0.startsFull = value } }
+                )) {
+                    Text("Zoom In Before It Starts")
+                    Text("Each zoom is already close up when its action begins.")
+                }
+            } else {
+                Text("This project's zooms ease the way they did when it was made.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Use Smooth Zoom Animation") { model.updateZoomSettings { _ in } }
+                    .help("Gentler starts and stops, with a speed for the whole project")
+            }
             Toggle(isOn: Binding(
                 get: { model.project.zoomFillsFrame },
                 set: { value in model.edit { $0.zoomFillsFrame = value } }
@@ -550,6 +578,81 @@ private struct ZoomSection: View {
                 Text("Zoom Fills the Frame")
                 Text("Zoom past the padding and background until the zoomed area fills the whole video.")
             }
+        }
+    }
+
+    private var activityNote: String {
+        if !model.canAutoZoom { return "Nothing was recorded to zoom on: no clicks, typing or dragging." }
+        let clicks = model.clickCount == 1 ? "1 click" : "\(model.clickCount) clicks"
+        if model.hasActivityLog {
+            return "\(clicks), plus typing, dragging and where the pointer went."
+        }
+        return "\(clicks). Recorded before smart zoom, so zooms keep their area and only clicks that changed the screen count."
+    }
+}
+
+private struct SelectedZoomSection: View {
+    @Bindable var model: VideoEditorModel
+    let zoom: ZoomSegment
+
+    var body: some View {
+        Section("Selected Zoom") {
+            Picker("Position", selection: Binding(
+                get: { zoom.mode },
+                set: { mode in model.updateZoom(zoom.id) { $0.mode = mode } }
+            )) {
+                Text("Auto").tag(ZoomSegment.Mode.follow)
+                Text("Manual").tag(ZoomSegment.Mode.fixed)
+            }
+            .pickerStyle(.segmented)
+            .disabled(model.pointerPath.isEmpty && zoom.mode == .fixed)
+            .help(model.pointerPath.isEmpty ? "This recording has no pointer path to follow" : "Auto follows the pointer; Manual stays on the area you choose")
+            EditSlider(model: model, title: "Level", value: zoom.scale, range: ZoomSegment.scaleRange,
+                       format: { String(format: "%.1f×", $0) }) { project, scale in
+                var updated = zoom
+                updated.rect = ZoomSegment.rect(center: zoom.center, scale: scale)
+                project.updateZoom(updated)
+            }
+            EditSlider(model: model, title: "Duration", value: zoom.range.duration,
+                       range: ZoomSegment.minimumDuration...max(ZoomSegment.minimumDuration + 0.1, model.duration - zoom.range.start),
+                       format: { String(format: "%.1fs", $0) }) { project, duration in
+                var updated = zoom
+                updated.range.end = zoom.range.start + duration
+                project.updateZoom(updated)
+            }
+            if model.project.zoomSettings == nil {
+                EditSlider(model: model, title: "Ease", value: zoom.easeDuration, range: ZoomSegment.easeRange,
+                           format: { String(format: "%.1fs", $0) }) { project, ease in
+                    var updated = zoom
+                    updated.easeDuration = ease
+                    project.updateZoom(updated)
+                }
+            }
+            Toggle("Instant", isOn: Binding(
+                get: { zoom.isInstant },
+                set: { value in model.updateZoom(zoom.id) { $0.isInstant = value } }
+            ))
+            .help("Jump in and out without animating")
+            Toggle("On", isOn: Binding(
+                get: { zoom.isEnabled },
+                set: { value in model.setZoomEnabled(value, id: zoom.id) }
+            ))
+            .help("Turn the zoom off without deleting it")
+            Text(zoom.mode == .follow
+                 ? "The view follows the pointer and holds still while you type. Drag the rectangle in the preview to choose an area instead."
+                 : "Drag the rectangle in the preview to choose the zoomed area. Drag the zoom's ends in the timeline to change when it starts and stops.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Split", systemImage: "scissors") { model.splitZoom(zoom.id) }
+                    .help("Split the zoom at the playhead")
+                Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateZoom(zoom.id) }
+                Button("Apply Level to All") { model.applyZoomScaleToAll(from: zoom.id) }
+                    .help("Give every zoom this level")
+            }
+            .buttonStyle(.borderless)
+            Button("Remove Zoom", systemImage: "trash", role: .destructive, action: model.removeSelectedZoom)
+                .help("Remove Zoom — ⌫")
         }
     }
 }
