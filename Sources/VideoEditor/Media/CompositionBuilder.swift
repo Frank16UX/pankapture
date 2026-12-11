@@ -325,7 +325,14 @@ public enum CompositionBuilder {
 
         let inputs = audioTracks.map { AudioInput(trackID: $0.composition.trackID, kind: .source($0.source.role)) }
             + clipAudioLanes.map { AudioInput(trackID: $0.track.trackID, kind: .clip) }
-        let silences = microphoneSilences(clips: clipAudioLanes.flatMap { $0.clips.map { $0.0 } }, timeline: timeline)
+        // Only where a clip's sound track actually has sound.
+        let heard = clipAudioLanes.flatMap { lane in
+            lane.clips.compactMap { clip, movie -> TimeRange? in
+                guard let audio = movie.audioRange else { return nil }
+                return clip.range.intersection(TimeRange(start: clip.sourceTime(atMedia: audio.start), end: clip.sourceTime(atMedia: audio.end)))
+            }
+        }
+        let silences = microphoneSilences(heard: heard, timeline: timeline)
         let audioMix = audioMix(for: composition, inputs: inputs, volumes: project.trackVolumes, timeline: timeline, silences: silences)
         let micVolume = project.trackVolumes.microphone.effectiveVolume
 
@@ -371,18 +378,18 @@ public enum CompositionBuilder {
         }
     }
 
-    /// Output times covered by `clips` (whose sound replaces the
-    /// microphone), merged.
-    static func microphoneSilences(clips: [MediaClip], timeline: Timeline) -> [TimeRange] {
-        var ranges: [TimeRange] = []
-        for clip in clips {
+    /// Output times of `ranges` (source seconds where a clip's sound replaces
+    /// the microphone), merged.
+    static func microphoneSilences(heard ranges: [TimeRange], timeline: Timeline) -> [TimeRange] {
+        var silences: [TimeRange] = []
+        for range in ranges {
             for segment in timeline.segments {
-                guard let kept = segment.source.intersection(clip.range), kept.duration > 0 else { continue }
+                guard let kept = segment.source.intersection(range), kept.duration > 0 else { continue }
                 let start = segment.outputStart + (kept.start - segment.source.start) / segment.rate
-                ranges.append(TimeRange(start: start, end: start + kept.duration / segment.rate))
+                silences.append(TimeRange(start: start, end: start + kept.duration / segment.rate))
             }
         }
-        return TimeRange.merged(ranges)
+        return TimeRange.merged(silences)
     }
 
     /// The video composition for `plan` over a composition whose video track is

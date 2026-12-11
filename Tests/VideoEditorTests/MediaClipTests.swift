@@ -380,6 +380,41 @@ struct MediaClipCompositionTests {
         #expect(edit.hasAudibleAudio)
     }
 
+    /// A clip set to replace the microphone but with no sound of its own
+    /// leaves the microphone on, rather than leaving the video silent.
+    @Test func aClipWithoutSoundKeepsTheMicrophone() async throws {
+        let directory = try TestMovie.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recording = try await TestMovie.make(TestMovie.Spec(duration: 3, audioAmplitudes: [0, 0.5]), in: directory)
+        let clipURL = try await TestMovie.make(TestMovie.Spec(duration: 1, audioAmplitudes: []), in: directory)
+        let source = try await SourceMedia.load(url: recording)
+        let (item, clipMedia) = try await importedMovie(clipURL, duration: 1)
+
+        var project = VideoEditProject.initial(for: source)
+        project.addMedia(item)
+        var clip = try unwrap(project.addClip(item, at: 1, role: .camera))
+        clip.sound = .replacesMicrophone
+        let updated = project.updateClip(clip)
+        #expect(updated)
+        let edit = try CompositionBuilder.build(source: source, tracks: try await source.loadTracks(), project: project,
+                                                options: .init(frameRate: 30), clipMedia: clipMedia)
+        #expect(edit.microphoneSilences.isEmpty)
+    }
+
+    /// A movie that can't be read counts as loaded, so each edit doesn't
+    /// try to load it again.
+    @Test func anUnreadableMovieIsNotLoadedAgain() async throws {
+        let item = MediaItem(kind: .video, fileName: "gone.mov", name: "Gone", duration: 2, size: CGSize(width: 160, height: 90))
+        var project = VideoEditProject(sourceURL: URL(fileURLWithPath: "/tmp/x.mp4"), sourceDuration: 10)
+        project.media = [item]
+        let missing = URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString).mov")
+        let media = await ClipMedia.load(movies: [item.id: missing])
+        #expect(media.movies.isEmpty)
+        #expect(media.matches(project))
+        project.media = []
+        #expect(!media.matches(project))
+    }
+
     @Test func theMicrophoneFadesAroundASilence() throws {
         let envelope = CompositionBuilder.volumeEnvelope(joins: [], silences: [TimeRange(start: 2, end: 3)])
         func gain(_ time: Double) -> Double? { envelope.first { abs($0.time - time) < 1e-9 }?.gain }
@@ -459,6 +494,40 @@ struct MediaClipCompositionTests {
         #expect(halfway.r > 40 && halfway.b > 40)
         let full = color(at: 4)
         #expect(full.b > 200 && full.r < 30)
+    }
+
+    /// A camera clip dissolving over the webcam is framed as it is once the
+    /// dissolve ends: no jump when a portrait clip meets a wide webcam.
+    @Test func cameraClipsKeepTheirFramingThroughTheDissolve() throws {
+        let item = MediaItem(kind: .picture, fileName: "phone.png", name: "Phone", duration: 0, size: CGSize(width: 90, height: 160))
+        let clip = MediaClip(mediaID: item.id, range: TimeRange(start: 0, end: 6), role: .camera, fit: .fill, crossfade: 1)
+        var project = VideoEditProject(sourceURL: URL(fileURLWithPath: "/tmp/x.mp4"), sourceDuration: 10)
+        project.background.padding = 0
+        project.camera = CameraOverlay(center: CGPoint(x: 0.5, y: 0.5), size: 0.8, shape: .square, isMirrored: false)
+        project.media = [item]
+        project.clips = [clip]
+        let plan = RenderPlan(project: project, sourceSize: CGSize(width: 320, height: 180))
+        let rect = try #require(plan.cameraRect)
+        let renderer = FrameRenderer(plan: plan)
+        let renderClip = try #require(plan.activeClips(at: 0.5).first)
+        // A portrait picture: red, with a green band across its middle quarter.
+        let band = solid(CIColor(red: 0, green: 1, blue: 0), CGSize(width: 90, height: 40))
+            .transformed(by: CGAffineTransform(translationX: 0, y: 60))
+        let picture = band.composited(over: solid(CIColor(red: 1, green: 0, blue: 0), item.size))
+        let webcam = solid(CIColor(red: 0, green: 0, blue: 0), CGSize(width: 160, height: 90))
+        func green(at time: Double, height fraction: CGFloat) throws -> Int {
+            let layer = try #require(renderer.cameraLayer(webcam, clip: ClipFrame(clip: renderClip, image: picture), at: time))
+            return Int(pixels(layer, size: plan.renderSize)(Int(rect.midX), Int(rect.minY + rect.height * fraction)).g)
+        }
+        // The band fills the middle of the square, red above and below it.
+        #expect(try green(at: 3, height: 0.5) > 200)
+        #expect(try green(at: 3, height: 0.2) < 40)
+        for fraction in [0.2, 0.5, 0.8] as [CGFloat] {
+            // 0.75 s into a 1 s dissolve: 94 % clip, still blended.
+            let blended = try green(at: 0.75, height: fraction)
+            let full = try green(at: 3, height: fraction)
+            #expect(abs(blended - full) < 30, "at \(fraction) of the height")
+        }
     }
 
     // MARK: Importing

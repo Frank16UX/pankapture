@@ -287,8 +287,9 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **Why this works:** it needs no timecode or slate, since the phone's microphone hears the same voice.
 - **As built** (`SoundSync` in `AutoEdit`):
   - The waveform match uses up to 20 s from the middle of the overlap. It scores the absolute correlation, because two microphones can be wired with opposite polarity, and interpolates between samples.
-  - The drift check matches windows of up to 120 s at the clip's start and end, each within ±1 s of the first offset.
-  - Measured on synthetic speech: offsets within 1 ms without drift, and within 5 ms at a drift of 300 ppm. Matching a 20 min clip against a 25 min recording takes about 1 s in a debug build, plus decoding.
+  - The drift check matches windows of up to 120 s near the start and end of the part both heard, each within ±1 s of the first offset. The windows stay 2 s inside that part, so a clip that started before the recording, or stopped after it, is still measured.
+  - Inside each window, three 5 s pieces of waveform are matched and the median kept. A longer piece smears under drift (6 ms over 20 s at 300 ppm), about a voice's pitch period, so a neighboring cycle could win.
+  - Measured on synthetic speech: offsets within 1 ms without drift, and within 2 ms at a drift of 300 ppm, including clips that run 5 s past either end of the recording. Matching a 20 min clip against a 25 min recording takes about 1 s in a debug build, plus decoding.
 
 **ADR-52: Agent tools are a stdio MCP helper that drives the running app through a local socket (M11, AG-1–AG-8).**
 - **The helper:**

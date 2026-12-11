@@ -38,6 +38,10 @@ public enum SoundSync {
     static let peakSeparation = 0.5
     /// The waveform match searches this far around the envelope's offset (seconds).
     static let refineReach = 0.02
+    /// How much waveform the drift windows compare (seconds): short enough
+    /// that drift within it (1.5 ms at 300 ppm) stays under a voice's pitch
+    /// period, or a neighboring cycle can win.
+    static let driftRefineSpan = 5.0
     static let frameSize = 512
 
     static var hop: Int { Int(sampleRate / envelopeRate) }
@@ -57,34 +61,42 @@ public enum SoundSync {
         let clipEnvelope = onsetEnvelope(clip)
         guard referenceEnvelope.count >= 16, clipEnvelope.count >= 16,
               let coarse = coarseLag(reference: referenceEnvelope, clip: clipEnvelope) else { return nil }
-        let lag = refine(reference: reference, clip: clip, around: Double(coarse.lag * hop), window: 0..<clip.count)
+        let lag = refine(reference: reference, clip: clip, around: Double(coarse.lag * hop), window: 0..<clip.count).lag
         var match = Match(offset: lag / sampleRate, confidence: coarse.confidence)
 
-        // Long clips: measure the start and the end separately; the clock
-        // difference between the two becomes a rate (ADR-51).
-        let clipDuration = Double(clip.count) / sampleRate
-        if clipDuration > driftCheckDuration {
-            let length = min(clip.count / 4, Int(120 * sampleRate))
-            let head = 0..<length
-            let tail = (clip.count - length)..<clip.count
-            if let start = localLag(reference: reference, clip: clip, window: head, around: lag),
-               let end = localLag(reference: reference, clip: clip, window: tail, around: lag) {
-                // Each window is matched around its middle (`refine`).
-                let middle = Double(length) / 2
-                let headPoint = Double(head.lowerBound) + middle
-                let tailPoint = Double(tail.lowerBound) + middle
-                let mediaSpan = tailPoint - headPoint
-                let referenceSpan = (end + tailPoint) - (start + headPoint)
-                let drift = (referenceSpan - mediaSpan) / sampleRate
-                if abs(drift) > frameDuration / 2, referenceSpan > 0 {
-                    let rate = mediaSpan / referenceSpan
-                    match.rate = rate
-                    // Clip sample 0, extrapolated back from the head's middle.
-                    match.offset = (start + headPoint - headPoint / rate) / sampleRate
-                }
+        // Long takes: measure near the start and near the end of the part
+        // both heard; the clock difference between the two becomes a rate
+        // (ADR-51). Windows stay a little inside that part, so neither runs
+        // past the recording's ends when the clip started first or stopped
+        // last.
+        let whole = Int(lag.rounded())
+        let margin = Int(2 * sampleRate)
+        let first = max(0, -whole) + margin
+        let last = min(clip.count, reference.count - whole) - margin
+        let overlap = Double(last - first + 2 * margin) / sampleRate
+        let length = min((last - first) / 4, Int(120 * sampleRate))
+        if overlap > driftCheckDuration, length >= Int(sampleRate),
+           let start = localLag(reference: reference, clip: clip, window: first..<(first + length), around: lag),
+           let end = localLag(reference: reference, clip: clip, window: (last - length)..<last, around: lag) {
+            // Clip samples measured, and where each sits in the reference.
+            let mediaSpan = end.middle - start.middle
+            let referenceSpan = (end.lag + end.middle) - (start.lag + start.middle)
+            let drift = (referenceSpan - mediaSpan) / sampleRate
+            if abs(drift) > frameDuration / 2, referenceSpan > 0, mediaSpan > 0 {
+                let rate = mediaSpan / referenceSpan
+                match.rate = rate
+                // Clip sample 0, extrapolated back from the head's middle.
+                match.offset = (start.lag + start.middle - start.middle / rate) / sampleRate
             }
         }
         return match
+    }
+
+    /// A waveform match: where clip sample 0 sits in the reference
+    /// (samples, fractional), measured around clip sample `middle`.
+    struct Alignment: Equatable {
+        var lag: Double
+        var middle: Double
     }
 
     /// The envelope lag (frames; clip frame n at reference frame n + lag)
@@ -98,10 +110,10 @@ public enum SoundSync {
         return (best.lag, min(99, confidence))
     }
 
-    /// Where clip sample 0 sits in the reference (samples, fractional),
-    /// matching only `window` of the clip near `around`: first within ±1 s
-    /// on envelopes, then on the waveform.
-    static func localLag(reference: [Float], clip: [Float], window: Range<Int>, around: Double) -> Double? {
+    /// Where clip sample 0 sits in the reference, matching only `window` of
+    /// the clip near `around`: first within ±1 s on envelopes, then on short
+    /// pieces of the waveform.
+    static func localLag(reference: [Float], clip: [Float], window: Range<Int>, around: Double) -> Alignment? {
         let piece = Array(clip[window])
         let expected = around + Double(window.lowerBound)
         let reach = Int(sampleRate)
@@ -119,23 +131,39 @@ public enum SoundSync {
             }
         }
         let coarse = Double(lower + best.lag * hop - window.lowerBound)
-        return refine(reference: reference, clip: clip, around: coarse, window: window)
+        // Three short pieces across the middle of the window, each with its
+        // own middle; the median rejects one that locked onto a neighboring
+        // cycle.
+        let span = Int(driftRefineSpan * sampleRate)
+        let center = (window.lowerBound + window.upperBound) / 2
+        let pieces = [-1, 0, 1].compactMap { step -> Alignment? in
+            let from = max(window.lowerBound, center + step * span - span / 2)
+            let to = min(window.upperBound, center + step * span + span / 2)
+            guard to - from > span / 2 else { return nil }
+            return refine(reference: reference, clip: clip, around: coarse, window: from..<to, span: driftRefineSpan)
+        }
+        guard !pieces.isEmpty else {
+            return refine(reference: reference, clip: clip, around: coarse, window: window, span: driftRefineSpan)
+        }
+        return pieces.sorted { $0.lag < $1.lag }[pieces.count / 2]
     }
 
     /// Refines `around` (reference samples where clip sample 0 sits) by
-    /// correlating the waveforms within ±`refineReach`, using up to 20 s of
-    /// the overlap inside `window`. Polarity doesn't matter: two
-    /// microphones can be wired either way.
-    static func refine(reference: [Float], clip: [Float], around: Double, window: Range<Int>) -> Double {
+    /// correlating the waveforms within ±`refineReach`, using up to `span`
+    /// seconds in the middle of the overlap inside `window`. Polarity
+    /// doesn't matter: two microphones can be wired either way.
+    static func refine(reference: [Float], clip: [Float], around: Double, window: Range<Int>, span: Double = 20) -> Alignment {
         let reach = Int(refineReach * sampleRate)
         let lag = Int(around.rounded())
         // Clip samples n with n + lag ± reach inside the reference.
         let first = max(window.lowerBound, -lag + reach)
         let last = min(window.upperBound, reference.count - lag - reach)
         let available = last - first
-        guard available > reach * 4 else { return around }
-        let length = min(available, Int(20 * sampleRate))
+        let unrefined = Alignment(lag: around, middle: Double(window.lowerBound + window.upperBound) / 2)
+        guard available > reach * 4 else { return unrefined }
+        let length = min(available, Int(span * sampleRate))
         let start = first + (available - length) / 2
+        let middle = Double(start) + Double(length) / 2
         let piece = Array(clip[start..<(start + length)])
         var scores: [Float] = []
         scores.reserveCapacity(2 * reach + 1)
@@ -145,7 +173,7 @@ public enum SoundSync {
                 scores.append(abs(vDSP.dot(UnsafeBufferPointer(rebasing: buffer[from..<(from + length)]), piece)))
             }
         }
-        guard let peak = scores.indices.max(by: { scores[$0] < scores[$1] }) else { return around }
+        guard let peak = scores.indices.max(by: { scores[$0] < scores[$1] }) else { return unrefined }
         // Parabolic interpolation between the neighboring scores.
         var fraction = 0.0
         if peak > 0, peak < scores.count - 1 {
@@ -153,7 +181,7 @@ public enum SoundSync {
             let denominator = left - 2 * middle + right
             if abs(denominator) > 1e-12 { fraction = 0.5 * (left - right) / denominator }
         }
-        return Double(lag + peak - reach) + fraction
+        return Alignment(lag: Double(lag + peak - reach) + fraction, middle: middle)
     }
 
     // MARK: Signals
