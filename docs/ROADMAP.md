@@ -207,16 +207,16 @@ Clips cover the screen, the whole frame or the camera; a phone or camera take sy
 Claude Code edits recordings live in the editor through a local MCP server (PRD §5.15, ADR-52, [AGENT-TOOLS.md](AGENT-TOOLS.md)).
 
 1. **Bridge**
-   - [ ] `AgentTools` module: wire types, tool schemas, input checks
-   - [ ] `pankapture-mcp` helper in `Contents/Helpers`: MCP over stdio, local socket with a peer check, opens the app when needed (AG-1)
-   - [ ] Settings ▸ Agents: on or off, Add to Claude Code, configuration for other clients (AG-2)
+   - [x] `AgentTools` module: wire types, tool schemas, input checks
+   - [x] `pankapture-mcp` helper in `Contents/Helpers`: MCP over stdio, local socket with a peer check, opens the app when needed (AG-1)
+   - [x] Settings ▸ Agents: on or off, Add to Claude Code, configuration for other clients (AG-2)
 2. **Tools**
-   - [ ] Read: recordings, edit state, transcript, activity, frames, contact sheet (AG-3)
-   - [ ] Edit: every editor feature through the editor's edit funnel, one undo step per call; agent indicator with Stop (AG-4, AG-5)
-   - [ ] Save; export with progress; sharing behind an in-app confirmation (AG-6)
-   - [ ] Plain-language refusals (AG-7)
+   - [x] Read: recordings, edit state, transcript, activity, frames, contact sheet (AG-3)
+   - [x] Edit: every editor feature through the editor's edit funnel, one undo step per call; agent indicator with Stop (AG-4, AG-5)
+   - [x] Save; export with progress (AG-6). Sharing behind an in-app confirmation moves to M12, with the site
+   - [x] Plain-language refusals (AG-7)
 3. **Plugin**
-   - [ ] Claude Code plugin with an editing skill, in `agents/claude-code/`
+   - [x] Claude Code plugin with an editing skill, in `agents/claude-code/` (marketplace in `agents/`)
 
 **QA:** Claude Code tightens a real 10 min recording, adds zooms and captions, and exports it; every step undoes from the Edit menu; after Stop, the next call is refused.
 

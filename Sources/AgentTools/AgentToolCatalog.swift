@@ -273,8 +273,8 @@ public enum AgentToolCatalog {
                       ("id", Schema.id),
                       ("visible", Schema.boolean("Show the camera.")),
                       ("shape", Schema.choice(["circle", "square", "rectangle"], "The camera's shape.")),
-                      ("size", Schema.number("Height as a part of the video's height, 0.08 to 1.", minimum: 0.08, maximum: 1)),
-                      ("position", Schema.point("The camera's center on the output canvas.")),
+                      ("size", Schema.number("Width as a part of the video's shorter side, 0.08 to 1.", minimum: 0.08, maximum: 1)),
+                      ("position", Schema.point("The camera's center on the recorded frame.")),
                       ("roundness", Schema.number("Corner rounding of square and rectangle, 0 to 0.5.", minimum: 0, maximum: 0.5)),
                       ("mirrored", Schema.boolean("Mirror the camera.")),
                       ("background", Schema.object([
@@ -303,8 +303,8 @@ public enum AgentToolCatalog {
                           ("color", Schema.color),
                           ("gradient", Schema.choice(["sunrise", "ocean", "meadow", "lavender", "ember", "graphite"], "A preset gradient.")),
                       ], required: ["kind"]).setting("description", to: "What fills the backdrop.")),
-                      ("padding", Schema.number("Space around the video, 0 to 0.3 of its size.", minimum: 0, maximum: 0.3)),
-                      ("corner_radius", Schema.number("Corner radius in points, 0 to 60.", minimum: 0, maximum: 60)),
+                      ("padding", Schema.number("Space around the video, 0 to 0.3 of the canvas' shorter side. Shows only with a fill.", minimum: 0, maximum: 0.3)),
+                      ("corner_radius", Schema.number("Corner radius, 0 to 0.15 of the video's shorter side. Shows only with a fill.", minimum: 0, maximum: 0.15)),
                       ("shadow", Schema.boolean("A drop shadow under the video.")),
                   ], required: ["id"])),
     ]

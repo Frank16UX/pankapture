@@ -245,3 +245,11 @@ public extension PreferenceKey {
     /// or "groq". Read once, to migrate.
     static let legacyCloudTranscriptionService = "ai.cloudTranscriptionService"
 }
+
+// MARK: Agent tools (M11)
+
+public extension PreferenceKey {
+    /// Agents (MCP clients) may find and edit recordings (PRD AG-2). Off by
+    /// default; while off, the app answers every call with `not_enabled`.
+    static let agentToolsEnabled = "agents.enabled"
+}

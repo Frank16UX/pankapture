@@ -35,6 +35,10 @@ final class VideoEditorModel {
     private(set) var savedProject: VideoEditProject
     private(set) var canUndo = false
     private(set) var canRedo = false
+    /// Names of the steps Undo and Redo would take ("Agent: Add Zoom"),
+    /// when they have one.
+    private(set) var undoActionName: String?
+    private(set) var redoActionName: String?
 
     /// Playhead in **source** seconds (the timeline shows the whole source).
     private(set) var playhead: Double = 0
@@ -79,6 +83,17 @@ final class VideoEditorModel {
     }
     /// Files being copied in (PRD MD-1).
     var importingMediaCount = 0
+
+    // Agent tools (PRD §5.15): what the editor's agent indicator shows.
+    /// The title of the agent call running here, while it runs.
+    var agentActivity: String?
+    /// An agent is calling, or called in the last few seconds: the
+    /// indicator shows.
+    var isAgentPresent = false
+    @ObservationIgnored var agentPresenceTask: Task<Void, Never>?
+    /// Stop was pressed: agent calls for this editor fail with `stopped`
+    /// until Resume.
+    var isAgentStopped = false
     /// The clip Sync to Recording is matching (MD-5), and what it last said.
     var syncingClipID: MediaClip.ID?
     var syncMessage: String?
@@ -157,14 +172,14 @@ final class VideoEditorModel {
     /// Called when `hasUnsavedChanges` flips (the window's edited dot).
     @ObservationIgnored var onUnsavedChangesChanged: ((Bool) -> Void)?
     /// The loaded background movie when the fill is one (rebuilds need its track).
-    @ObservationIgnored private var backgroundVideo: BackgroundVideo?
+    @ObservationIgnored private(set) var backgroundVideo: BackgroundVideo?
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
     /// The movies of imported clips (rebuilds need their tracks).
     @ObservationIgnored var clipMedia = ClipMedia()
     @ObservationIgnored var clipMediaTask: Task<Void, Never>?
     @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored private var history = UndoHistory<VideoEditProject>()
-    @ObservationIgnored private var tracks: LoadedTracks?
+    @ObservationIgnored private(set) var tracks: LoadedTracks?
     @ObservationIgnored private var currentEdit: EditComposition?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
@@ -354,7 +369,15 @@ final class VideoEditorModel {
         var updated = project
         change(&updated)
         guard updated != project else { return }
-        if isContinuousEdit {
+        if var step = namedStep {
+            // One step for everything an agent call changes (AG-5).
+            if !step.isRecorded {
+                history.record(step.snapshot, name: step.name)
+                step.isRecorded = true
+                namedStep = step
+                lastCoalescingKey = nil
+            }
+        } else if isContinuousEdit {
             // Record lazily, so a click that changes nothing costs no undo step.
             if let snapshot = continuousSnapshot {
                 history.record(snapshot)
@@ -369,6 +392,30 @@ final class VideoEditorModel {
         }
         apply(updated)
     }
+
+    /// Runs `body` as one undo step named `name`, however many edits it
+    /// makes: an agent call (PRD AG-5), which ⌘Z takes back as a whole.
+    /// `body` must not suspend, so the person's own edits never join it.
+    func asOneStep<Result>(named name: String, _ body: () throws -> Result) rethrows -> Result {
+        cancelContinuousEdit()
+        namedStep = NamedStep(snapshot: project, name: name)
+        defer { namedStep = nil }
+        return try body()
+    }
+
+    /// `edit`, as a step named `name` when there is one.
+    func edit(named name: String?, _ change: (inout VideoEditProject) -> Void) {
+        guard let name else { return edit(change) }
+        asOneStep(named: name) { edit(change) }
+    }
+
+    private struct NamedStep {
+        var snapshot: VideoEditProject
+        var name: String
+        var isRecorded = false
+    }
+
+    @ObservationIgnored private var namedStep: NamedStep?
 
     /// Starts a drag/slider gesture: one undo step for the whole gesture.
     func beginContinuousEdit() {
@@ -490,6 +537,8 @@ final class VideoEditorModel {
     private func refreshUndoState() {
         canUndo = history.canUndo
         canRedo = history.canRedo
+        undoActionName = history.undoName
+        redoActionName = history.redoName
     }
 
     // MARK: Timeline actions
@@ -631,21 +680,27 @@ final class VideoEditorModel {
     /// that takes a moment on long recordings, so it runs in the background
     /// and is remembered while the editor is open.
     func applyAutoZoom() {
-        guard let sidecar, canAutoZoom, !isFindingZooms, let media else { return }
-        isFindingZooms = true
-        let asset = media.asset
+        guard canAutoZoom, !isFindingZooms else { return }
         Task { [weak self] in
-            let change: [Double?]
-            if let cached = self?.clickChangeCache {
-                change = cached
-            } else {
-                change = await ClickChangeProbe.measure(asset: asset, clicks: sidecar.clicks)
-            }
-            guard let self else { return }
-            clickChangeCache = change
-            isFindingZooms = false
-            applySuggestions(ZoomActivity(sidecar: sidecar, pointer: pointerPath, clickChange: change))
+            guard let activity = await self?.zoomActivity() else { return }
+            self?.applySuggestions(activity)
         }
+    }
+
+    /// What smart zoom reads: the activity log, with what changed on screen
+    /// near each click (measured once per editor). `nil` without a log.
+    func zoomActivity() async -> ZoomActivity? {
+        guard let sidecar, canAutoZoom, !isFindingZooms, let media else { return nil }
+        isFindingZooms = true
+        let change: [Double?]
+        if let cached = clickChangeCache {
+            change = cached
+        } else {
+            change = await ClickChangeProbe.measure(asset: media.asset, clicks: sidecar.clicks)
+            clickChangeCache = change
+        }
+        isFindingZooms = false
+        return ZoomActivity(sidecar: sidecar, pointer: pointerPath, clickChange: change)
     }
 
     func applySuggestions(_ activity: ZoomActivity) {
@@ -1044,30 +1099,40 @@ final class VideoEditorModel {
         return false
     }
 
-    func startExport() {
-        guard let media, !isExporting else { return }
+    /// Exports with the export sheet's settings into the save folder. An
+    /// agent (AG-6) passes its own `settings` and `destination` (the
+    /// person's saved choices stay), `project` to change the export alone
+    /// (captions burned in), and `progress` to hear 0…1.
+    @discardableResult
+    func startExport(settings override: ExportSettings? = nil, project edited: VideoEditProject? = nil,
+                     to destination: URL? = nil, progress: (@Sendable (Double) -> Void)? = nil) -> Task<Void, Never>? {
+        guard let media, !isExporting else { return nil }
         pause()
+        let settings = override ?? exportSettings
         let url: URL
         do {
-            url = try ExportDestination.newFileURL(for: exportSettings.format)
+            url = try destination ?? ExportDestination.newFileURL(for: settings.format)
         } catch {
             exportState = .failed(error.localizedDescription)
-            return
+            return nil
         }
-        let project = project
+        let project = edited ?? project
         let zoomPaths = zoomPaths
-        let settings = exportSettings
         // Each run gets a generation; a cancelled run that is still winding
         // down must not overwrite the state of a newer one.
         exportGeneration += 1
         let generation = exportGeneration
         exportState = .running(progress: 0)
         exportStartDate = .now
-        let size = exportRenderSize
+        let size = settings.format == .mp4
+            ? mp4RenderSize(for: settings)
+            : RenderPlan(project: project, sourceSize: media.size, orientation: media.orientation, width: settings.gif.width).renderSize
+        let fps = settings.format == .mp4 ? settings.mp4FrameRate(sourceFrameRate: media.frameRate) : settings.gif.fps
         exportDescription = settings.format == .mp4
-            ? "\(settings.format.title) · \(Int(size.width)) × \(Int(size.height)) · \(exportFrameRate) fps"
-            : "\(settings.format.title) · \(Int(size.width)) px wide · \(settings.gif.fps) fps"
+            ? "\(settings.format.title) · \(Int(size.width)) × \(Int(size.height)) · \(fps) fps"
+            : "\(settings.format.title) · \(Int(size.width)) px wide · \(fps) fps"
         let reporter = ProgressReporter { [weak self] value in
+            progress?(value)
             Task { @MainActor in
                 guard let self, self.exportGeneration == generation, case .running = self.exportState else { return }
                 self.exportState = .running(progress: value)
@@ -1099,6 +1164,7 @@ final class VideoEditorModel {
                 }
             }
         }
+        return exportTask
     }
 
     @ObservationIgnored private var exportGeneration = 0

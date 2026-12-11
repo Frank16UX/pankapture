@@ -30,6 +30,7 @@ struct EditorView: View {
                 PreviewArea(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .bottom) { ExportStatusView(model: model) }
+                    .overlay(alignment: .top) { AgentIndicator(model: model) }
                     // Dropped media cover the recording from the playhead (MD-1).
                     .dropDestination(for: URL.self) { urls, _ in
                         model.importMedia(urls, placeAt: model.playhead)
@@ -66,10 +67,10 @@ struct EditorView: View {
         ToolbarItemGroup {
             Button("Undo", systemImage: "arrow.uturn.backward", action: model.undo)
                 .disabled(!model.canUndo)
-                .help("Undo — ⌘Z")
+                .help(model.undoActionName.map { "Undo \($0) — ⌘Z" } ?? "Undo — ⌘Z")
             Button("Redo", systemImage: "arrow.uturn.forward", action: model.redo)
                 .disabled(!model.canRedo)
-                .help("Redo — ⇧⌘Z")
+                .help(model.redoActionName.map { "Redo \($0) — ⇧⌘Z" } ?? "Redo — ⇧⌘Z")
         }
         ToolbarItemGroup {
             Button("Split", systemImage: "scissors", action: model.splitAtPlayhead)

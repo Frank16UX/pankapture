@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Proposed 2026-12-11. Requirements in [PRD §5.15](PRD.md#515-agent-tools), decision ADR-52 in [ARCHITECTURE](ARCHITECTURE.md), plan in [ROADMAP M11](ROADMAP.md#m11--agent-tools) |
-| **Branch** | `feat/v2-media-agents-sharing` (planning); M11 gets its own branch |
+| **Status** | Built 2026-12-11 (M11); its QA with Claude Code on a real recording remains. `share`, `update_share` and `get_comments` come with the sharing site (M12). Requirements in [PRD §5.15](PRD.md#515-agent-tools), decision ADR-52 in [ARCHITECTURE](ARCHITECTURE.md), plan in [ROADMAP M11](ROADMAP.md#m11--agent-tools) |
+| **Branch** | `feat/m11-agent-tools` |
 | **Scope** | A local MCP server that lets coding agents (Claude Code first) read and edit recordings with Pankapture's own tools, live in the editor |
 
 The PRD says *what*; this document says *how*: the moving parts, the conventions every tool follows, and the tool catalog.
@@ -35,22 +35,28 @@ Claude Code ──stdio (MCP, JSON-RPC 2.0)──▶ pankapture-mcp ──Unix s
 
 ## 3. Setup
 
-- **Claude Code:** Settings ▸ Agents ▸ **Add to Claude Code** runs:
+- **Turn on:** Settings ▸ Agents ▸ **Let agents edit recordings**.
+- **Claude Code:** the same pane's **Add to Claude Code** runs:
   ```
-  claude mcp add --scope user pankapture -- "/Applications/Pankapture.app/Contents/Helpers/pankapture-mcp"
+  claude mcp add --scope user --transport stdio pankapture -- "/Applications/Pankapture.app/Contents/Helpers/pankapture-mcp"
   ```
-  (the path is the running app's own; a development build shows its build path).
+  The path is the running app's own (a development build shows its build path). The pane checks `claude mcp get pankapture` to show whether it's already added.
 - **Other MCP clients:** the same pane shows the JSON to paste (`command` = the helper's path, no arguments).
-- **Plugin:** `agents/claude-code/` in this repo is a Claude Code plugin with the MCP configuration and a `pankapture-editing` skill: recipes (tighten a walkthrough, zoom pass, camera and b-roll, captions, prepare to share), and habits (look at frames before zooming, summarize what changed, never share without asking).
+- **Plugin:** `agents/claude-code/` in this repo is a Claude Code plugin with the MCP configuration and a `pankapture-editing` skill: recipes (tighten a walkthrough, zoom pass, camera and b-roll, captions, prepare to share), and habits (look at frames before zooming, summarize what changed, never share without asking). `agents/` is its marketplace:
+  ```
+  claude plugin marketplace add "<repo>/agents"
+  claude plugin install pankapture@pankapture
+  ```
+  The plugin's `.mcp.json` points at `/Applications/Pankapture.app`; with the plugin installed, skip **Add to Claude Code**, or the server is listed twice.
 
 ## 4. Conventions
 
 | Topic | Rule |
 |---|---|
-| **Recording IDs** | The library's capture ID (UUID string). `list_recordings` finds them; the editor's title bar menu can copy one. |
+| **Recording IDs** | The library's capture ID (UUID string), which `list_recordings` finds. A video's absolute path also works, for recordings outside the history or when history is off. |
 | **Time** | Seconds, as decimals, on the **edited** timeline: what the editor's playhead and the exported video show. The bridge converts to the project's source seconds in one place (ADR-52). Responses that change the timeline return the new edited duration. |
 | **Ranges** | `{ "start": 12.4, "end": 18.0 }`, start inclusive, end exclusive, edited seconds. |
-| **Positions** | Normalized to the recorded frame, `0…1`, origin at the **top left**, as in the activity log and zooms. The camera's position is normalized to the output canvas. |
+| **Positions** | Normalized to the recorded frame, `0…1`, origin at the **top left**, as in the activity log and zooms. The camera's position is its center on the recorded frame; its size is a part of the frame's shorter side. |
 | **IDs of things** | Zooms, cuts, layouts, clips, chapters, suggestions and transcript words have stable IDs; tools that change one take its ID. |
 | **Results** | A one-line human summary as text, plus structured JSON (`structuredContent`, with an output schema) for the agent. |
 | **Undo** | Each editing call is one undo step named "Agent: <action>". `undo` and `redo` step through the editor's history, the person's edits included. |
@@ -157,7 +163,7 @@ Every step shows in the open editor and can be undone one at a time.
 ## 8. Testing
 
 - **Unit:** the `AgentTools` schemas round-trip; each tool's input checks; the edited-to-source time conversion against `Timeline` (cuts and speed changes).
-- **Bridge:** `AgentBridge` driven against a real `VideoEditorModel` on a small fixture recording: each call is exactly one undo step; Stop refuses; `share` waits for the confirmation.
+- **Editor:** `AgentToolTests` drives `VideoEditorModel.runAgentCall` on a generated recording: each call is exactly one undo step named after the tool; times are edited times and snap at cuts; a refusal changes nothing; Stop refuses until Resume; frames and contact sheets are PNGs; clips land in edited time. `share` waiting for the confirmation is tested with M12.
 - **Protocol:** a test pipes JSON-RPC into the helper (initialize, `tools/list`, a call) and checks the answers; manual runs with the MCP Inspector.
 
 ## 9. Open points

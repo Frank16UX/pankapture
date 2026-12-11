@@ -52,6 +52,17 @@ Video editor (after a recording: the thumbnail, the notification, or **Edit Last
 
 `pankapture://capture/area` (and `/previous`) open the overlay from launchers; non-interactive URL commands are off by default.
 
+### Agent tools
+
+Coding agents can read and edit recordings live in the editor through a local MCP server (no network listener). Turn it on in **Settings ▸ Agents**, then **Add to Claude Code** there, or install the plugin in [`agents/`](agents/), which adds the server and an editing skill:
+
+```
+claude plugin marketplace add "$PWD/agents"
+claude plugin install pankapture@pankapture
+```
+
+Each agent edit is one undo step named "Agent: …", and the editor's **Stop** refuses further calls. Tools and conventions: [docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md).
+
 ## Commands
 
 | Command | What it does |
@@ -88,12 +99,19 @@ Sources/
   Overlay/               selection overlay, inline editor, editor window
   QuickAccess/           thumbnails and pinned images
   Recording/             screen recording engine, HUD, webcam/clicks/keys
-  VideoEditor/           timeline, composition, export
+  VideoEditor/           timeline, composition, export, agent tools in the editor
   Library/               capture history
+  Transcription/         on-device and cloud speech-to-text
+  AIProviders/           optional model providers for smart editing
+  AutoEdit/              auto-edit analysis and smart zoom suggestions
+  AgentTools/            agent tool catalog, MCP wire types, local socket
+  PankaptureMCP/         pankapture-mcp, the MCP helper inside the app
+  PankaptureEval/        make eval / make eval-zoom
 Tests/                   unit tests
 Resources/               Info.plist, entitlements
 scripts/                 bundle + signing scripts
-docs/                    PRD, architecture, design, roadmap
+agents/                  Claude Code plugin (MCP setup + editing skill)
+docs/                    PRD, architecture, design, roadmap, technical designs
 ```
 
 ## Docs
@@ -102,6 +120,7 @@ docs/                    PRD, architecture, design, roadmap
 - [Architecture & technical foundations](docs/ARCHITECTURE.md)
 - [Design](docs/DESIGN.md)
 - [Roadmap](docs/ROADMAP.md)
+- Technical designs: [auto-edit](docs/AUTO-EDIT.md), [agent tools](docs/AGENT-TOOLS.md), [sharing](docs/SHARING.md)
 
 ## Contributing
 

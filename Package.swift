@@ -16,7 +16,7 @@ let package = Package(
         // App shell: lifecycle, menu bar, settings, coordinators. Thin by design.
         .executableTarget(
             name: "Pankapture",
-            dependencies: ["AppCore", "Capture", "Annotation", "DesignSystem", "Overlay", "Library", "QuickAccess", "Recording", "VideoEditor", "AIProviders", "AutoEdit", "Transcription"]
+            dependencies: ["AppCore", "Capture", "Annotation", "DesignSystem", "Overlay", "Library", "QuickAccess", "Recording", "VideoEditor", "AIProviders", "AutoEdit", "Transcription", "AgentTools"]
         ),
 
         // Settings, hot keys, permissions, file naming, logging. No UI.
@@ -42,7 +42,7 @@ let package = Package(
 
         // Video editor: edit model, timeline math, composition, zoom/background
         // compositor, MP4/GIF export, editor window (M5).
-        .target(name: "VideoEditor", dependencies: ["AppCore", "DesignSystem", "Transcription", "AIProviders", "AutoEdit"]),
+        .target(name: "VideoEditor", dependencies: ["AppCore", "DesignSystem", "Transcription", "AIProviders", "AutoEdit", "AgentTools"]),
 
         // Capture history (M6): SwiftData index, re-editable originals, OCR, library window.
         .target(name: "Library", dependencies: ["AppCore", "Annotation", "DesignSystem"]),
@@ -74,7 +74,7 @@ let package = Package(
         .testTarget(name: "CaptureTests", dependencies: ["Capture"]),
         .testTarget(name: "LibraryTests", dependencies: ["Library", "Annotation", "AppCore"]),
         .testTarget(name: "RecordingTests", dependencies: ["Recording", "AppCore"]),
-        .testTarget(name: "VideoEditorTests", dependencies: ["VideoEditor", "AutoEdit", "Transcription", "AppCore"]),
+        .testTarget(name: "VideoEditorTests", dependencies: ["VideoEditor", "AutoEdit", "Transcription", "AppCore", "AgentTools"]),
         .testTarget(name: "AutoEditTests", dependencies: ["AutoEdit", "Transcription", "AIProviders", "AppCore"]),
         .testTarget(name: "PankaptureEvalTests", dependencies: ["PankaptureEval", "AutoEdit", "AIProviders", "Transcription", "AppCore"]),
         .testTarget(name: "AgentToolsTests", dependencies: ["AgentTools", "PankaptureMCP", "AppCore"]),

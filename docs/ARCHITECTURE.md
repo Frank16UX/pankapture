@@ -304,6 +304,15 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
   - Frames render through the export path at most 1280 px wide and return as PNG image content.
   - Transcription, auto-edit, export and upload report MCP progress notifications.
   - Sharing tools wait for the user's answer in an app sheet (AG-6).
+- **As built** (M11):
+  - The tools live in `VideoEditor/Agent/`, beside the editor whose `edit` funnel they use, so `VideoEditor` depends on the UI-free `AgentTools` service module. `VideoEditorWindowController.performAgentCall` is the one public entry: it checks the arguments against the tool's schema, opens the editor without taking focus (`orderFrontRegardless`, no activation) and waits for the recording to load. The app target's `AgentBridge` owns the socket, finds recordings in the library (`list_recordings`, IDs) and answers `not_enabled` while Settings ▸ Agents is off.
+  - One undo step per call: `asOneStep(named:)` records the project once, under "Agent: <tool title>", however many edits the call makes; Undo and Redo show the name. Each tool applies its change to a copy and throws before anything changes, then commits the copy in one step.
+  - `EditedTime` is the one place times convert. A start at a join is the footage after it and an end is the footage before it. Things that no longer play (cut footage, a removed word) come back as `cut_at`, the edited time of their join.
+  - Frames render with `CompositionBuilder.build` off the main actor, the export's path, with the voice left out, so a frame never waits on voice cleanup. The camera layer reads its track (or the camera clip's movie) alone.
+  - `get_transcript` transcribes with the editor's transcriber when no transcript is cached, and caches it as auto-edit does; the project doesn't change.
+  - The socket's thread waits for the main actor's answer; progress frames are sent under a lock, since progress comes from the export's and the analyzer's threads.
+  - Stop sets the editor's state; calls fail with `stopped` until Resume. The indicator stays 20 s after the last call.
+  - Not yet: `share` and `update_share` (with the in-app confirmation) and `get_comments` come with the site in M12; chapters, title and summary come with CH-1 and CH-2.
 - **Rejected:**
   - **An HTTP server on localhost:** any web page can reach localhost, so it would need tokens and Origin checks.
   - **Editing project files directly:** it would fight the open editor and get no checks, no preview and no undo.
@@ -347,7 +356,7 @@ Pankapture (executable, app shell)
  │  planned
  ├── Overlay        selection overlay, loupe, inline editor canvas + toolbars (M1)  → Capture, Annotation, DesignSystem
  ├── Recording      SCStream → AVAssetWriter, HUD, webcam/clicks/keys overlays (M3–M4)
- ├── VideoEditor    timeline, composition, zoom compositor, export (M5)             → AppCore, DesignSystem, Transcription, AIProviders, AutoEdit
+ ├── VideoEditor    timeline, composition, zoom compositor, export (M5); agent tools (M11) → AppCore, DesignSystem, Transcription, AIProviders, AutoEdit, AgentTools
  ├── Library        SwiftData history, OCR index, library window (M6)
  │
  │  smart editing (M8, macOS 26+), service modules
@@ -355,8 +364,8 @@ Pankapture (executable, app shell)
  ├── AIProviders    BYOK clients (Anthropic, OpenAI-compatible), Keychain keys      → AppCore
  ├── AutoEdit       mic extraction, pauses, screen activity, rules, model pass     → AppCore, Transcription, AIProviders
  │
- │  v2 (planned), service modules
- ├── AgentTools     MCP wire types, tool schemas, input checks (M11)              → AppCore
+ │  v2, service modules
+ ├── AgentTools     MCP wire types, tool schemas, input checks, socket (M11)      → AppCore
  └── Sharing        site API client, device token, upload queue (M12)             → AppCore
 
 pankapture-eval (executable, developer tool, not bundled)                           → AutoEdit, Transcription, AIProviders
@@ -366,7 +375,7 @@ web/            (TypeScript site on Cloudflare Workers; not part of the Swift pa
 
 **Rules**
 - Dependencies point **down**: app → feature modules → `AppCore`/`DesignSystem`. Feature modules never import the app target or each other's internals. Shared types move down a layer.
-- Service modules (`Capture`, `Transcription`, `AIProviders`, `AutoEdit`) have no UI and sit between features and `AppCore`; features may depend on them, never the reverse.
+- Service modules (`Capture`, `Transcription`, `AIProviders`, `AutoEdit`, `AgentTools`) have no UI and sit between features and `AppCore`; features may depend on them, never the reverse.
 - `Annotation` stays pure (CoreGraphics/CoreImage only, no AppKit windows) so it's fully unit-testable and reused by the inline editor, full editor, and history re-edit.
 - The app target is a thin composition root: `AppDelegate` wires services; `CaptureCoordinator` routes intents (shortcuts, menu items) to flows.
 - New modules are added when their milestone starts, not before (no empty placeholder targets).

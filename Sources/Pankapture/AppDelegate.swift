@@ -5,6 +5,8 @@ import DesignSystem
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let coordinator = CaptureCoordinator()
+    /// Agent tools' local socket (PRD §5.15); answers `not_enabled` while off.
+    private lazy var agentBridge = AgentBridge(coordinator: coordinator)
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // One instance only: a second copy (another build, or a second
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         (stored.flatMap(AppearanceMode.init(rawValue:)) ?? .system).apply()
 
         coordinator.start()
+        agentBridge.start()
         handleOpenDocuments()
         CaptureNotifier.shared.configure()
         UpdateController.shared.isSafeToQuit = { [coordinator] in !coordinator.recording.isRecording }
@@ -48,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         // Stops playback and work; anything still unsaved stays in its draft.
+        agentBridge.stop()
         coordinator.videoEditor.closeAll()
         UpdateController.shared.installOnQuit()
     }

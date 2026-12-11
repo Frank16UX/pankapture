@@ -28,6 +28,9 @@ struct SettingsView: View {
             Tab("AI", systemImage: "sparkles", value: .ai) {
                 AISettingsView()
             }
+            Tab("Agents", systemImage: "terminal", value: .agents) {
+                AgentsSettingsView()
+            }
             Tab("Permissions", systemImage: "lock.shield", value: .permissions) {
                 PermissionsSettingsView()
             }

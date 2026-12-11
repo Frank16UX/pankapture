@@ -55,7 +55,8 @@ extension VideoEditorModel {
 
     /// Analyzes the recording. Reuses the project's transcript (with the
     /// user's corrections) or the cached one unless `retranscribe` is set.
-    func runAutoEdit(retranscribe: Bool = false) {
+    /// An agent (AG-4) sets `pacing` and names the step the result becomes.
+    func runAutoEdit(retranscribe: Bool = false, pacing: Pacing? = nil, actionName: String? = nil) {
         guard #available(macOS 26, *) else { return }
         guard media != nil, !isAutoEditRunning else { return }
         let url = sourceURL
@@ -118,9 +119,10 @@ extension VideoEditorModel {
                 guard let self, !Task.isCancelled, self.autoEditGeneration == generation else { return }
                 // Re-runs renumber pauses: an old selection would point elsewhere.
                 self.selectedAutoItem = nil
-                self.edit {
+                self.edit(named: actionName) {
                     $0.autoEdit = AutoEditLayer(analysis: result.analysis, envelope: result.envelope, language: language,
                                                 judgedBy: result.judgedBy, keeping: $0.autoEdit)
+                    if let pacing { $0.autoEdit?.pacing = pacing }
                     // Corrections made while it ran are newer than the copy it
                     // analyzed; keep them. Removals are time ranges, and
                     // corrections keep word times, so the two still line up.

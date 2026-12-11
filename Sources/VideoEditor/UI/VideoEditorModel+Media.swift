@@ -163,8 +163,8 @@ extension VideoEditorModel {
     }
 
     /// Matches a clip's sound with the microphone track and lines the clip
-    /// up (MD-5, ADR-51), as one undo step.
-    func syncClip(_ id: MediaClip.ID) async -> SyncOutcome {
+    /// up (MD-5, ADR-51), as one undo step (named `actionName`, if given).
+    func syncClip(_ id: MediaClip.ID, actionName: String? = nil) async -> SyncOutcome {
         guard let media, let clip = project.clip(id), let item = project.mediaItem(clip.mediaID), item.hasAudio else {
             return SyncOutcome(message: "The clip has no sound to match.")
         }
@@ -190,7 +190,7 @@ extension VideoEditorModel {
             guard project.clip(id) != nil else { return SyncOutcome(message: "The clip was removed.", match: match) }
             let mediaStart = microphoneStart + match.offset - clipStart / match.rate
             var applied = false
-            edit { applied = $0.applySync(id: id, mediaStart: mediaStart, rate: match.rate, confidence: match.confidence) }
+            edit(named: actionName) { applied = $0.applySync(id: id, mediaStart: mediaStart, rate: match.rate, confidence: match.confidence) }
             let drift = abs(match.rate - 1) > 1e-7 ? ", clock drift corrected" : ""
             Log.editor.info("Sync matched: offset \(match.offset)s, confidence \(match.confidence), rate \(match.rate)")
             return SyncOutcome(

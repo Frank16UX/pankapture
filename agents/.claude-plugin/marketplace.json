@@ -1,0 +1,12 @@
+{
+  "name": "pankapture",
+  "description": "Pankapture's Claude Code plugin: live video editing on this Mac.",
+  "owner": { "name": "Pankapture" },
+  "plugins": [
+    {
+      "name": "pankapture",
+      "source": "./claude-code",
+      "description": "Edit screen recordings live in Pankapture's editor: the MCP server and a skill with editing recipes."
+    }
+  ]
+}
