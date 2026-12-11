@@ -10,7 +10,14 @@ import Transcription
 struct EvalCommand {
     static func main() async {
         do {
-            let options = try Options.parse(Array(CommandLine.arguments.dropFirst()), environment: ProcessInfo.processInfo.environment)
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments.first == "zoom" {
+                // `make eval-zoom` (PRD §11.8).
+                guard let options = try ZoomEvalOptions.parse(Array(arguments.dropFirst()), environment: ProcessInfo.processInfo.environment) else { return }
+                try await ZoomEvaluation(options: options).run()
+                return
+            }
+            let options = try Options.parse(arguments, environment: ProcessInfo.processInfo.environment)
             guard let options else { return }
             guard #available(macOS 26, *) else { throw Options.UsageError(message: "Needs macOS 26 or later (on-device transcription).") }
             try await Evaluation(options: options).run()
@@ -101,7 +108,7 @@ struct Evaluation {
         guard !samples.isEmpty else { throw Options.UsageError(message: "No samples match --only \(options.only ?? "").") }
 
         let started = Date()
-        let output = options.directory.appendingPathComponent("results/\(Self.stamp(started))", isDirectory: true)
+        let output = options.directory.appendingPathComponent("results/\(EvalFiles.stamp(started))", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         print("Auto-edit evaluation: \(samples.count) samples (\(options.split)), \(options.providers.count) provider(s), \(options.runs) run(s)")
 
@@ -138,7 +145,7 @@ struct Evaluation {
             let score = Scorer.score(sample: sample.id, analysis: analysis, labels: sample.labels, audioSeconds: input.duration)
             ruleScores.append(score)
             perSample[sample.id, default: []].append(("Rules only", score))
-            try Self.write(RawResult(analysis: analysis, report: nil, error: nil),
+            try EvalFiles.write(RawResult(analysis: analysis, report: nil, error: nil),
                            to: output.appendingPathComponent("raw/rules/\(sample.id).json"))
         }
         var baseline = Summarizer.summarize(name: "Rules only", isRules: true, isLocal: true, runs: [ruleScores], calls: nil)
@@ -171,7 +178,7 @@ struct Evaluation {
                     let score = Scorer.score(sample: sample.id, analysis: outcome.analysis, labels: sample.labels, audioSeconds: input.duration)
                     scores.append(score)
                     if run == 1 { perSample[sample.id, default: []].append((spec.label, score)) }
-                    try Self.write(RawResult(analysis: outcome.analysis, report: outcome.report, error: outcome.error),
+                    try EvalFiles.write(RawResult(analysis: outcome.analysis, report: outcome.report, error: outcome.error),
                                    to: output.appendingPathComponent("raw/\(spec.slug)/run-\(run)/\(sample.id).json"))
                 }
                 runs.append(scores)
@@ -196,7 +203,7 @@ struct Evaluation {
         )
         let report = ReportWriter.markdown(context: context, summaries: summaries, perSample: perSample)
         try report.write(to: output.appendingPathComponent("report.md"), atomically: true, encoding: .utf8)
-        try Self.write(summaries, to: output.appendingPathComponent("summary.json"))
+        try EvalFiles.write(summaries, to: output.appendingPathComponent("summary.json"))
 
         print("\nSummary")
         for summary in summaries {
@@ -210,19 +217,6 @@ struct Evaluation {
         var analysis: AutoEditAnalysis
         var report: ModelPassReport?
         var error: String?
-    }
-
-    static func write<T: Encodable>(_ value: T, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(value).write(to: url, options: .atomic)
-    }
-
-    static func stamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        return formatter.string(from: date)
     }
 
     /// A quick check that an OpenAI-compatible server answers, so a stopped

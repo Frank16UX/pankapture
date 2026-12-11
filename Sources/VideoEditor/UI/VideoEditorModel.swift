@@ -68,6 +68,12 @@ final class VideoEditorModel {
     private(set) var filmstrip: [FilmstripFrame] = []
     private(set) var waveforms: [CMPersistentTrackID: Waveform] = [:]
     private(set) var sidecar: RecordingSidecar?
+    /// Where the pointer went while recording (REC-16); empty for older recordings.
+    private(set) var pointerPath: PointerPath = .empty
+    /// Smart zoom is reading the recording (PRD ZM-7 change probe).
+    private(set) var isFindingZooms = false
+    @ObservationIgnored private var zoomPathCache: (zooms: [ZoomSegment], paths: ZoomPaths)?
+    @ObservationIgnored private var clickChangeCache: [Double?]?
 
     var exportSettings: ExportSettings {
         didSet { Self.saveExportSettings(exportSettings) }
@@ -196,6 +202,22 @@ final class VideoEditorModel {
         audioTracks.filter { waveforms[$0.trackID]?.isSilent == true }
     }
     var clickCount: Int { sidecar?.clicks.count ?? 0 }
+    /// The recording logged more than clicks (typing, the pointer path).
+    var hasActivityLog: Bool { sidecar?.hasActivityLog == true || !pointerPath.isEmpty }
+    /// Smart zoom has something to work with.
+    var canAutoZoom: Bool { clickCount > 0 || !(sidecar?.typing.isEmpty ?? true) || !(sidecar?.drags.isEmpty ?? true) }
+
+    /// Where each follow zoom looks (ZM-3), computed once per change of the
+    /// zooms (ADR-49) and shared by the preview and exports.
+    var zoomPaths: ZoomPaths {
+        if let cache = zoomPathCache, cache.zooms == project.zooms { return cache.paths }
+        let paths = FollowCamera().paths(
+            for: project.zooms, pointer: pointerPath,
+            typing: sidecar?.typing ?? [], clicks: sidecar?.clicks ?? []
+        )
+        zoomPathCache = (project.zooms, paths)
+        return paths
+    }
     var selectedZoom: ZoomSegment? { project.zooms.first { $0.id == selectedZoomID } }
     var selectedCameraLayout: CameraLayoutSegment? { project.cameraLayouts.first { $0.id == selectedCameraLayoutID } }
     /// The camera is in its usual place at the playhead, so the preview can
@@ -211,7 +233,8 @@ final class VideoEditorModel {
         guard let media else { return nil }
         return RenderPlan(
             project: project, sourceSize: media.size, orientation: media.orientation, shortSideCap: 1080,
-            hasCameraTrack: media.camera != nil, cameraOrientation: media.camera?.orientation ?? .up
+            hasCameraTrack: media.camera != nil, cameraOrientation: media.camera?.orientation ?? .up,
+            zoomPaths: zoomPaths
         )
     }
 
@@ -257,6 +280,7 @@ final class VideoEditorModel {
             if let language = project.autoEdit?.language { autoEditLanguage = language }
             notifyUnsavedChanges()
             self.sidecar = sidecar
+            pointerPath = PointerPath.load(for: sourceURL) ?? .empty
             if let url = project.background.fill.videoURL {
                 backgroundVideo = try? await BackgroundVideo.load(url: url)
             }
@@ -379,6 +403,7 @@ final class VideoEditorModel {
             // timeline redraws immediately and the preview follows shortly.
             scheduleRebuild(delay: isContinuousEdit ? .milliseconds(200) : .zero)
         } else if old.background != updated.background || old.zoomFillsFrame != updated.zoomFillsFrame || old.camera != updated.camera
+                    || old.zoomSettings != updated.zoomSettings
                     || old.cameraLayouts != updated.cameraLayouts
                     || old.captions != updated.captions || (updated.captions?.isEnabled == true && old.transcript != updated.transcript)
                     || (old.zooms != updated.zooms && selectedZoomID == nil) {
@@ -474,9 +499,14 @@ final class VideoEditorModel {
     func setTrimInAtPlayhead() { edit { $0.setTrimStart(playhead) } }
     func setTrimOutAtPlayhead() { edit { $0.setTrimEnd(playhead) } }
 
+    /// New zooms follow the pointer when the recording has its path (ZM-3).
+    var newZoomMode: ZoomSegment.Mode { pointerPath.isEmpty ? .fixed : .follow }
+
     func addZoomAtPlayhead() {
         var added: ZoomSegment?
-        edit { added = $0.addZoom(at: playhead) }
+        let center = pointerPath.location(at: playhead + 0.5).map { CGPoint(x: $0.x.clamped(to: 0...1), y: $0.y.clamped(to: 0...1)) }
+            ?? CGPoint(x: 0.5, y: 0.5)
+        edit { added = $0.addZoom(at: playhead, center: center, mode: newZoomMode) }
         selectedZoomID = added?.id
         if added != nil { inspectorSection = .zoom }
     }
@@ -484,6 +514,54 @@ final class VideoEditorModel {
     func removeSelectedZoom() {
         guard let id = selectedZoomID else { return }
         edit { $0.removeZoom(id: id) }
+    }
+
+    // MARK: Zoom lane (ZM-5) and pane (ZM-6)
+
+    /// Splits the zoom under the playhead (or the selected one) at the playhead.
+    func splitZoom(_ id: ZoomSegment.ID? = nil) {
+        guard let id = id ?? selectedZoomID ?? project.zooms.first(where: { $0.range.contains(playhead) })?.id else { return }
+        var second: ZoomSegment?
+        edit { second = $0.splitZoom(id: id, at: playhead) }
+        if let second { selectedZoomID = second.id } else { NSSound.beep() }
+    }
+
+    func duplicateZoom(_ id: ZoomSegment.ID) {
+        var copy: ZoomSegment?
+        edit { copy = $0.duplicateZoom(id: id) }
+        if let copy { selectedZoomID = copy.id } else { NSSound.beep() }
+    }
+
+    func setZoomEnabled(_ isEnabled: Bool, id: ZoomSegment.ID) {
+        edit { $0.setZoomEnabled(isEnabled, id: id) }
+    }
+
+    func applyZoomScaleToAll(from id: ZoomSegment.ID) {
+        guard let zoom = project.zooms.first(where: { $0.id == id }) else { return }
+        edit {
+            $0.applyZoomScaleToAll(zoom.scale)
+            var settings = $0.effectiveZoomSettings
+            settings.defaultScale = zoom.scale
+            $0.zoomSettings = settings
+        }
+    }
+
+    func removeAutomaticZooms() {
+        edit { $0.removeAutomaticZooms() }
+    }
+
+    func updateZoom(_ id: ZoomSegment.ID, _ change: (inout ZoomSegment) -> Void) {
+        guard var zoom = project.zooms.first(where: { $0.id == id }) else { return }
+        change(&zoom)
+        edit { $0.updateZoom(zoom) }
+    }
+
+    func updateZoomSettings(_ change: (inout ZoomSettings) -> Void) {
+        edit {
+            var settings = $0.effectiveZoomSettings
+            change(&settings)
+            $0.zoomSettings = settings
+        }
     }
 
     /// Adds a camera layout at the playhead (CAM-6), or selects the one
@@ -517,10 +595,36 @@ final class VideoEditorModel {
         edit { $0.removeCameraLayout(id: id) }
     }
 
+    /// Smart zoom (PRD §5.13): finds stretches of focused work and adds
+    /// follow zooms for them, replacing automatic zooms the user hasn't
+    /// changed. Reads what changed on screen near each click first (ZM-7);
+    /// that takes a moment on long recordings, so it runs in the background
+    /// and is remembered while the editor is open.
     func applyAutoZoom() {
-        guard let sidecar, !sidecar.clicks.isEmpty else { return }
-        let suggestions = AutoZoomSuggester().suggest(clicks: sidecar.clicks, sourceDuration: duration)
-        edit { $0.applyAutoZooms(suggestions) }
+        guard let sidecar, canAutoZoom, !isFindingZooms, let media else { return }
+        isFindingZooms = true
+        let asset = media.asset
+        Task { [weak self] in
+            let change: [Double?]
+            if let cached = self?.clickChangeCache {
+                change = cached
+            } else {
+                change = await ClickChangeProbe.measure(asset: asset, clicks: sidecar.clicks)
+            }
+            guard let self else { return }
+            clickChangeCache = change
+            isFindingZooms = false
+            applySuggestions(ZoomActivity(sidecar: sidecar, pointer: pointerPath, clickChange: change))
+        }
+    }
+
+    func applySuggestions(_ activity: ZoomActivity) {
+        let settings = project.effectiveZoomSettings
+        let zooms = AutoZoom.segments(for: activity, settings: settings, sourceDuration: duration, mode: newZoomMode)
+        edit {
+            if $0.zoomSettings == nil { $0.zoomSettings = settings }
+            $0.applyAutoZooms(zooms)
+        }
     }
 
     func setSpeedForSelection(_ rate: Double) {
@@ -718,7 +822,7 @@ final class VideoEditorModel {
     }
 
     private func previewOptions() -> CompositionBuilder.Options {
-        .preview(frameRate: media?.frameRate ?? 30, zoomEnabled: selectedZoomID == nil)
+        .preview(frameRate: media?.frameRate ?? 30, zoomEnabled: selectedZoomID == nil, zoomPaths: zoomPaths)
     }
 
     private func rebuildPlayerItem(seekToSource source: Double) {
@@ -758,7 +862,8 @@ final class VideoEditorModel {
             backgroundOrientation: backgroundVideo?.orientation ?? .up,
             hasCameraTrack: edit.cameraTrackID != nil,
             cameraOrientation: media.camera?.orientation ?? .up,
-            cameraMatteQuality: options.cameraMatteQuality
+            cameraMatteQuality: options.cameraMatteQuality,
+            zoomPaths: options.zoomPaths
         )
         item.videoComposition = CompositionBuilder.makeVideoComposition(
             plan: plan,
@@ -920,6 +1025,7 @@ final class VideoEditorModel {
             return
         }
         let project = project
+        let zoomPaths = zoomPaths
         let settings = exportSettings
         // Each run gets a generation; a cancelled run that is still winding
         // down must not overwrite the state of a newer one.
@@ -941,9 +1047,9 @@ final class VideoEditorModel {
             do {
                 let result: VideoExportResult = switch settings.format {
                 case .mp4:
-                    try await VideoExporter.exportMP4(source: media, project: project, settings: settings, to: url, progress: reporter.report)
+                    try await VideoExporter.exportMP4(source: media, project: project, settings: settings, to: url, zoomPaths: zoomPaths, progress: reporter.report)
                 case .gif:
-                    try await GIFExporter.export(source: media, project: project, options: settings.gif, to: url, progress: reporter.report)
+                    try await GIFExporter.export(source: media, project: project, options: settings.gif, to: url, zoomPaths: zoomPaths, progress: reporter.report)
                 }
                 guard !Task.isCancelled, let self, self.exportGeneration == generation else {
                     // Finished just as it was cancelled: honor the cancel.

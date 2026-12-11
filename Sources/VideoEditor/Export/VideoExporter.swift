@@ -25,6 +25,7 @@ public enum VideoExporter {
         project: VideoEditProject,
         settings: ExportSettings,
         to url: URL,
+        zoomPaths: ZoomPaths = [:],
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> VideoExportResult {
         let signpostID = Log.signposter.makeSignpostID()
@@ -45,7 +46,8 @@ public enum VideoExporter {
                 shortSideCap: settings.mp4ShortSideCap,
                 shortSide: settings.mp4ShortSide,
                 scale: settings.mp4Scale,
-                frameRate: fps
+                frameRate: fps,
+                zoomPaths: zoomPaths
             ),
             voiceProgress: { progress($0 * voiceShare) }
         )

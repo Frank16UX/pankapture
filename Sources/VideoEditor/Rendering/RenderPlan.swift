@@ -22,7 +22,9 @@ public struct RenderPlan: Sendable, Equatable {
     public var fill: VideoBackground.Fill
     /// Rotation that turns background-video frames upright.
     public var backgroundOrientation: CGImagePropertyOrientation
-    public var zooms: [ZoomSegment]
+    /// The zooms with their animation settings and follow paths (ZM-3, ZM-4).
+    public var zoomTrack: ZoomTrack
+    public var zooms: [ZoomSegment] { zoomTrack.zooms }
     /// Zoom moves a camera over the whole canvas (see `VideoEditProject.zoomFillsFrame`).
     public var zoomFillsFrame: Bool
     /// The webcam layer to draw (shown somewhere, and the source has a
@@ -60,7 +62,8 @@ public struct RenderPlan: Sendable, Equatable {
         backgroundOrientation: CGImagePropertyOrientation = .up,
         hasCameraTrack: Bool = false,
         cameraOrientation: CGImagePropertyOrientation = .up,
-        cameraMatteQuality: CameraMatte.Quality = .balanced
+        cameraMatteQuality: CameraMatte.Quality = .balanced,
+        zoomPaths: ZoomPaths = [:]
     ) {
         let background = project.background
         let canvas = CanvasLayout.canvasSize(source: sourceSize, aspect: background.aspect)
@@ -79,7 +82,7 @@ public struct RenderPlan: Sendable, Equatable {
         self.shadow = background.effectiveShadow
         self.fill = background.fill
         self.backgroundOrientation = backgroundOrientation
-        self.zooms = project.zooms
+        self.zoomTrack = ZoomTrack(zooms: project.zooms, settings: project.zoomSettings, paths: zoomPaths)
         self.zoomFillsFrame = project.zoomFillsFrame
         let camera = hasCameraTrack ? (project.camera ?? .standard) : nil
         self.camera = camera.flatMap { CameraLayoutMath.showsCamera(segments: project.cameraLayouts, isVisible: $0.isVisible) ? $0 : nil }
@@ -95,7 +98,7 @@ public struct RenderPlan: Sendable, Equatable {
     /// When false, frames are a plain scaled copy of the source and the much
     /// cheaper built-in compositor is used instead of `VideoEditCompositor`.
     public var needsCustomCompositor: Bool {
-        altersFrame || camera != nil || captions != nil || (zoomEnabled && !zooms.isEmpty)
+        altersFrame || camera != nil || captions != nil || (zoomEnabled && !zoomTrack.isEmpty)
     }
 
     /// Where the camera layer usually sits in the output, pixels,
@@ -191,14 +194,14 @@ public struct FrameRenderer: Sendable {
         var visible = ZoomMath.fullFrame
         if plan.zoomEnabled {
             if plan.zoomFillsFrame {
-                if let shown = ZoomMath.canvasVisibleRect(at: sourceTime, zooms: plan.zooms, canvas: plan.renderSize, videoRect: plan.videoRect),
+                if let shown = plan.zoomTrack.canvasVisibleRect(at: sourceTime, canvas: plan.renderSize, videoRect: plan.videoRect),
                    shown.width > 0 {
                     let scale = canvas.width / shown.width
                     camera = CGAffineTransform(translationX: -shown.minX, y: -shown.minY)
                         .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 }
             } else {
-                visible = ZoomMath.transform(at: sourceTime, zooms: plan.zooms).visibleRect
+                visible = plan.zoomTrack.transform(at: sourceTime).visibleRect
             }
         }
 

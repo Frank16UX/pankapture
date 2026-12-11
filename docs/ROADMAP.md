@@ -167,20 +167,21 @@ Four milestones, built in this order, each its own pull request. Requirements ar
 Zooms follow focused work instead of every click (PRD §5.13, ADR-48, ADR-49).
 
 1. **Activity log** (REC-16)
-   - [ ] Pointer path at up to 60 Hz while it moves, in a binary file beside the sidecar (ADR-48)
-   - [ ] Click context from the window list at click time: menu bar, Dock, title bar, app switch
-   - [ ] Typing times (with Accessibility), scrolls, drags, front-app switches; sidecar version 2, older files still decode
+   - [x] Pointer path at up to 60 Hz while it moves, in a binary file beside the sidecar (ADR-48)
+   - [x] Click context from the window list at click time: menu bar, Dock, title bar, app switch
+   - [x] Typing times (with Accessibility), scrolls, drags, front-app switches; sidecar version 2, older files still decode
 2. **Suggester** (pure, unit-tested)
-   - [ ] Attention events and filters (ZM-1); sessions and ranges (ZM-2); clicks-only recordings through screen activity (ZM-7)
-   - [ ] `make eval-zoom` on a few labeled recordings (ZM-8)
+   - [x] Attention events and filters (ZM-1); sessions and ranges (ZM-2); clicks-only recordings through screen activity (ZM-7)
+   - [x] `make eval-zoom` (ZM-8, PRD §11.8)
+   - [ ] Label 4–6 recordings, score them, and set a pass bar
 3. **Follow camera**
-   - [ ] Auto and Manual zooms: dead zone, smoothing, clamping to the frame, holding while typing (ZM-3); the camera path computed once per edit and cached in the render plan
-   - [ ] Timing, Instant, animation speed, full at the start (ZM-4)
+   - [x] Auto and Manual zooms: dead zone, smoothing, clamping to the frame, holding while typing (ZM-3); the camera path computed once per edit and cached in the render plan
+   - [x] Timing, Instant, animation speed, full at the start (ZM-4)
 4. **Editor**
-   - [ ] Zoom lane: split, duplicate, turn off, apply level to all, remove automatic zooms (ZM-5)
-   - [ ] Zoom pane: Auto or Manual, level, sensitivity (ZM-6)
+   - [x] Zoom lane: split, duplicate, turn off, apply level to all, remove automatic zooms (ZM-5)
+   - [x] Zoom pane: Auto or Manual, level, sensitivity (ZM-6)
 
-**QA:** a 5 min walkthrough with app switches, Dock clicks, typing and scrolling gets no zoom on chrome clicks, and zooms pan instead of bouncing out and in; the preview keeps its frame rate with follow zooms on the M1.
+**QA:** a 5 min walkthrough with app switches, Dock clicks, typing and scrolling gets no zoom on chrome clicks, and zooms pan instead of bouncing out and in; the preview keeps its frame rate with follow zooms on the M4 Pro.
 
 ## M10 · Imported media
 

@@ -31,10 +31,19 @@ enum LabelParser {
         var errorDescription: String? { "line \(line): \(message)" }
     }
 
+    /// One row of a label file, before its kind is checked.
+    struct Row: Equatable {
+        var line: Int
+        var range: TimeRange
+        var kind: String
+        var note: String
+    }
+
     /// Tab-separated `start  end  kind  note`, times as `m:ss.s`. A header
-    /// row, blank lines, and `#` comments are skipped.
-    static func parse(_ text: String) throws -> [Label] {
-        var labels: [Label] = []
+    /// row, blank lines, and `#` comments are skipped. Shared by auto-edit's
+    /// `labels.tsv` and smart zoom's `zooms.tsv`.
+    static func rows(_ text: String) throws -> [Row] {
+        var rows: [Row] = []
         for (offset, rawLine) in text.components(separatedBy: .newlines).enumerated() {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") || line.lowercased().hasPrefix("start") { continue }
@@ -46,14 +55,21 @@ enum LabelParser {
                 throw ParseError(line: offset + 1, message: "times must look like 1:02.5")
             }
             guard end > start else { throw ParseError(line: offset + 1, message: "end must be after start") }
-            guard let kind = Label.Kind(rawValue: fields[2].lowercased()) else {
-                let kinds = Label.Kind.allCases.map(\.rawValue).joined(separator: ", ")
-                throw ParseError(line: offset + 1, message: "unknown kind “\(fields[2])” (use \(kinds))")
-            }
             let note = fields.count > 3 ? fields[3...].joined(separator: " ") : ""
-            labels.append(Label(range: TimeRange(start: start, end: end), kind: kind, note: note))
+            rows.append(Row(line: offset + 1, range: TimeRange(start: start, end: end), kind: fields[2].lowercased(), note: note))
         }
-        return labels.sorted { $0.range.start < $1.range.start }
+        return rows
+    }
+
+    static func parse(_ text: String) throws -> [Label] {
+        try rows(text).map { row in
+            guard let kind = Label.Kind(rawValue: row.kind) else {
+                let kinds = Label.Kind.allCases.map(\.rawValue).joined(separator: ", ")
+                throw ParseError(line: row.line, message: "unknown kind “\(row.kind)” (use \(kinds))")
+            }
+            return Label(range: row.range, kind: kind, note: row.note)
+        }
+        .sorted { $0.range.start < $1.range.start }
     }
 
     /// "1:02.5", "0:01:02.5", or plain seconds "62.5".

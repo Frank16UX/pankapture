@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v1 feature-complete (M0–M6, M7 partly); manual QA and performance pass pending. M8 (smart editing) built; the default-provider decision and the matte track remain ([ROADMAP M8](ROADMAP.md#m8--smart-editing)). v2 planned (M9–M12): smart zoom, imported media, agent tools, chapters and a sharing site (§5.13–5.17) |
+| **Status** | v1 feature-complete (M0–M6, M7 partly); manual QA and performance pass pending. M8 (smart editing) built; the default-provider decision and the matte track remain ([ROADMAP M8](ROADMAP.md#m8--smart-editing)). v2 planned (M9–M12): smart zoom, imported media, agent tools, chapters and a sharing site (§5.13–5.17). M9 (smart zoom) built; its manual QA and a labeled evaluation set remain ([ROADMAP M9](ROADMAP.md#m9--smart-zoom)) |
 | **Owner** | Franklin Perez |
 | **Last updated** | 2026-12-11 |
 | **Platform** | macOS 15 Sequoia or later, Apple Silicon only |
@@ -184,7 +184,7 @@ After the drag, toolbars appear **attached to the selection**: a vertical tools 
 | REC-13 | Option to hide desktop icons and to hide the cursor. | Should | M4 ✅ |
 | REC-14 | **GIF recording** mode (direct to GIF, size/fps limits). | Should | M4 ✅ |
 | REC-15 | Do-not-disturb hint: remind the user to enable Focus before recording (macOS doesn't allow toggling it programmatically). | Could | M4 ✅ |
-| REC-16 | **Activity log:** each recording saves, beside its clicks, the pointer's path, where each click landed (an app's content, the menu bar, the Dock, a window's title bar) and whether it switched apps, when typing happened (times only, never which keys; needs Accessibility, as REC-12 does), scrolls, drags, and switches of the front app. It feeds smart zoom (§5.13) and agents (§5.15), and stays on the Mac. | Must | M9 |
+| REC-16 | **Activity log:** each recording saves, beside its clicks, the pointer's path, where each click landed (an app's content, the menu bar, the Dock, a window's title bar) and whether it switched apps, when typing happened (times only, never which keys; needs Accessibility, as REC-12 does), scrolls, drags, and switches of the front app. It feeds smart zoom (§5.13) and agents (§5.15), and stays on the Mac. | Must | M9 ✅ |
 
 ### 5.9 Video editor
 
@@ -300,14 +300,14 @@ Auto-zoom (VE-5) turns every cluster of clicks into a zoom, including clicks tha
 
 | ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| ZM-1 | **Zoom on focused work:** suggestions start from a click that changes something near it on screen, a run of clicks in one area, typing, or a drag. Ignored: clicks on the menu bar, the Dock or a title bar; clicks that only switch apps or bring a window forward; a click followed at once by the pointer leaving the area; scrolling through a long page. | Must | M9 |
-| ZM-2 | **One zoom per stretch of work:** moments less than about 3 s apart that fit within about twice the zoomed view become one zoom that pans between them, instead of zooming out and back in. No suggested zoom is shorter than 1.5 s; zooms less than 1 s apart merge. | Must | M9 |
-| ZM-3 | **Follow the pointer:** an **Auto** zoom follows the pointer smoothly. The view moves only when the pointer nears its edge, eases into place, and never shows past the frame's edge. While typing it holds still on the place being typed in. A **Manual** zoom keeps a fixed area (today's zooms). Each zoom can switch between the two. | Must | M9 |
-| ZM-4 | **Timing:** a zoom starts about 0.5 s before the action, settles in about 0.4 s, and eases out about 0.6 s, with gentle starts and stops. Per zoom: **Instant** (no animation). For the project: animation speed (Calm, Standard, Quick) and whether a zoom is already full at its start. | Must | M9 |
-| ZM-5 | **Zoom lane:** besides today's handles and ⌫, split a zoom at the playhead, duplicate it, turn it off without deleting it, apply its level to every zoom, and remove all automatic zooms. Re-running auto zoom replaces only automatic zooms the user hasn't changed. | Must | M9 |
-| ZM-6 | **Sensitivity and level:** one control for how readily zooms are suggested (Fewer, Balanced, More) and the default zoom level (2×). | Should | M9 |
-| ZM-7 | **Older recordings** (clicks only) keep working: their clicks are filtered by whether the screen changed near the click, using auto-edit's screen-activity analysis. | Must | M9 |
-| ZM-8 | **Measured on real recordings:** `make eval-zoom` scores the suggester against recordings labeled with where a zoom was wanted and where it wasn't, like the auto-edit evaluation (§11). | Should | M9 |
+| ZM-1 | **Zoom on focused work:** suggestions start from a click that changes something near it on screen, a run of clicks in one area, typing, or a drag. Ignored: clicks on the menu bar, the Dock or a title bar; clicks that only switch apps or bring a window forward; a click followed at once by the pointer leaving the area; scrolling through a long page. | Must | M9 ✅ |
+| ZM-2 | **One zoom per stretch of work:** moments less than about 3 s apart that fit within about twice the zoomed view become one zoom that pans between them, instead of zooming out and back in. No suggested zoom is shorter than 1.5 s; zooms less than 1 s apart merge. | Must | M9 ✅ |
+| ZM-3 | **Follow the pointer:** an **Auto** zoom follows the pointer smoothly. The view moves only when the pointer nears its edge, eases into place, and never shows past the frame's edge. While typing it holds still on the place being typed in. A **Manual** zoom keeps a fixed area (today's zooms). Each zoom can switch between the two. | Must | M9 ✅ |
+| ZM-4 | **Timing:** a zoom starts about 0.5 s before the action, settles in about 0.4 s, and eases out about 0.6 s, with gentle starts and stops. Per zoom: **Instant** (no animation). For the project: animation speed (Calm, Standard, Quick) and whether a zoom is already full at its start. | Must | M9 ✅ |
+| ZM-5 | **Zoom lane:** besides today's handles and ⌫, split a zoom at the playhead, duplicate it, turn it off without deleting it, apply its level to every zoom, and remove all automatic zooms. Re-running auto zoom replaces only automatic zooms the user hasn't changed. | Must | M9 ✅ |
+| ZM-6 | **Sensitivity and level:** one control for how readily zooms are suggested (Fewer, Balanced, More) and the default zoom level (2×). | Should | M9 ✅ |
+| ZM-7 | **Older recordings** (clicks only) keep working: their clicks are filtered by whether the screen changed near the click, using auto-edit's screen-activity analysis. | Must | M9 ✅ |
+| ZM-8 | **Measured on real recordings:** `make eval-zoom` scores the suggester against recordings labeled with where a zoom was wanted and where it wasn't, like the auto-edit evaluation (§11). | Should | M9 ✅ |
 | ZM-9 | **Drawn cursor:** record without the system cursor and draw it from the saved path, so it can be smoothed, steadied, enlarged, hidden when idle, and given click effects. | Could | later |
 | ZM-10 | Motion blur during zoom transitions. | Could | later |
 
@@ -701,3 +701,46 @@ A model must beat the rules-only baseline on mistake recall or on deliberate pau
    - The best provider that meets every bar on the test set becomes the default preset. Ties go to the cheaper, faster or local option.
    - If Qwen3.5 9B meets every bar, it becomes the recommended free preset.
 4. Record the result in §9 (question 7) and as an ADR.
+
+### 11.8 Smart zoom evaluation (ZM-8)
+
+`make eval-zoom` scores smart zoom's suggestions against recordings labeled with where a zoom was wanted and where it wasn't. It needs no AI provider and no transcript, so a run takes seconds.
+
+**Samples.** Each one is a folder in `~/PankaptureEval/zoom/dev/` (or `test/`), with copies of what Pankapture saved:
+
+```
+~/PankaptureEval/zoom/dev/01-form-walkthrough/
+├── <recording>.mov            ← the recording, untouched
+├── <recording>.mov.json       ← its sidecar, from ~/Library/Application Support/Pankapture/Sidecars/
+├── <recording>.mov.pointer    ← its pointer path, from the same folder (recordings made since M9)
+└── zooms.tsv
+```
+
+Record 4–6 walkthroughs of 2–5 minutes with the moments that used to go wrong: switching apps, clicking the Dock and the menu bar, filling in a form, scrolling a long page, dragging. Add one or two recordings made before M9 (clicks only) to check ZM-7.
+
+**Labels.** `zooms.tsv` has the same format as `labels.tsv` (§11.3), with two kinds:
+
+```
+start	end	kind	note
+0:03.0	0:04.0	no_zoom	opens the browser from the Dock
+0:12.0	0:16.5	zoom	fills in the name field
+0:40.0	0:52.0	no_zoom	scrolls through the settings page
+```
+
+- `zoom`: a moment the viewer needs to see up close. Label every one: a zoom over unlabeled time counts as extra.
+- `no_zoom`: a moment where a zoom would get in the way.
+- A `?` in the note reports the label without scoring it.
+
+**Running.** `make eval-zoom`. `EVAL_DIR`, `SPLIT` and `ONLY` work as in §11.5. It writes `results/zoom-<date-time>/report.md`, plus each sample's suggestions per setting in the `zooms.tsv` format, to compare with your labels.
+
+**Scores** come for Balanced, Fewer and More, and for two baselines: **Clicks only** (each recording scored as a recording made before M9 would be) and **Every click** (also without the screen-change check, close to auto zoom before smart zoom).
+
+| Metric | How it's measured |
+|---|---|
+| Found | Share of `zoom` labels that suggested zooms cover by at least half |
+| Zoomed where it shouldn't | Share of `no_zoom` labels that zooms cover by more than a quarter |
+| On target | Share of suggested zooms that overlap a `zoom` label |
+| Split | Found moments covered by more than one zoom (ZM-2 wants one) |
+| Median lead | How long before a found moment its zoom starts (ZM-4 aims for about 0.5 s) |
+
+There's no pass bar yet; set one from the first labeled set. Balanced should find about as much as Every click and zoom where it shouldn't far less.

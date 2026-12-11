@@ -16,6 +16,7 @@ public enum GIFExporter {
         project: VideoEditProject,
         options: GIFOptions,
         to url: URL,
+        zoomPaths: ZoomPaths = [:],
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> VideoExportResult {
         let signpostID = Log.signposter.makeSignpostID()
@@ -29,7 +30,7 @@ public enum GIFExporter {
             source: source,
             tracks: tracks,
             project: project,
-            options: .init(width: options.width, frameRate: fps, includeMutedAudio: false),
+            options: .init(width: options.width, frameRate: fps, includeMutedAudio: false, zoomPaths: zoomPaths),
             background: background
         )
         try? FileManager.default.removeItem(at: url)

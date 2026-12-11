@@ -226,22 +226,22 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 
 ### v2 decisions (proposed; each is confirmed or revised when its milestone lands)
 
-**ADR-48: Recordings save an activity log beside their clicks (M9, REC-16).** The click-only sidecar can't tell a click that only brings a window forward from one that does something, and it can't drive a camera that follows the pointer.
+**ADR-48: Recordings save an activity log beside their clicks (M9, REC-16). Confirmed at M9.** The click-only sidecar can't tell a click that only brings a window forward from one that does something, and it can't drive a camera that follows the pointer.
 - **Sidecar version 2:** `RecordingSidecar` gains optional fields, so version 1 files still decode:
-  - each click's **context** (`content`, `menuBar`, `dock`, `titleBar`) and whether it **switched apps**;
+  - each click's **context** (`content`, `menuBar`, `dock`, `titleBar`), whether it **switched apps**, and whether it only **raised a window** (a click on a standard window that wasn't the front one);
   - **typing bursts** (start and end; key-downs less than 1.2 s apart join one burst; times only, never key codes);
   - **scroll bursts** (time, place, amount), **drags** (start, end, bounds), and **front-app switches** (time, bundle ID).
 - **Pointer path:** `Sidecars/<video>.pointer`, little-endian `Float32` triples (output seconds, x, y; normalized, top-left origin). Samples come from the global mouse-moved and dragged event monitors, throttled to 60 Hz, and only while the pointer moves, so there's no polling timer. 15 min of constant movement is under 700 KB.
-- **Click context** comes from `CGWindowListCopyWindowInfo` at click time: a Dock-owned window is `dock`; the menu bar's window level or band is `menuBar`; the top 28 pt of a standard window is `titleBar`. `switchedApp` compares the front app before and 150 ms after the click. This needs no new permission and reads no window content.
-- **Typing** comes from the keystroke display's existing key monitor (REC-12), so it's recorded only when Accessibility is granted.
+- **Click context** comes from `CGWindowListCopyWindowInfo` at click time (`ClickContextClassifier` in `Recording`): a Dock-owned window is `dock`; the menu bar's and status items' window levels, and an open menu's, are `menuBar`; the top 28 pt of a standard window is `titleBar`; a click on a standard window that isn't the front one sets `raisedWindow`. A click is marked `switchedApp` when the front app changes within 0.5 s after it. Windows left out of the recording are skipped. This needs no new permission and reads no window content.
+- **Typing** comes from a global key-down monitor that keeps only times (shortcuts with ⌘ or ⌃ are skipped). macOS delivers those events only with Accessibility, as for the keystroke display (REC-12).
 - **Clock:** every time goes through the recording's `PauseTimeline`, like the frames, so the log lines up with the video after pauses.
 
-**ADR-49: Smart zoom finds stretches of focused work, then a precomputed camera follows the pointer inside each zoom (M9, ZM-1–ZM-7).** Deciding *when* to zoom is kept apart from deciding *where to look*, so one zoom can cover several actions and pan between them, and both halves stay pure and testable.
-- **Suggester** (`SmartZoomSuggester`, replacing `AutoZoomSuggester`):
-  1. **Events:** clicks, minus those on chrome or that switch apps (ADR-48), and minus "transit" clicks (the pointer travels more than 0.3 of the frame in the next 0.6 s). A click counts for more when auto-edit's screen-activity analysis shows change within 0.25 of the frame in the second after it. Typing bursts of 0.8 s or more, drags, and runs of clicks are events too.
-  2. **Sessions:** events join while the gap is at most 3 s (Fewer 2 s, More 4.5 s) and their bounding box fits within twice the zoomed view.
-  3. **Ranges:** start 0.5 s before the first event; end 1.2 s after the last (0.8 s after typing); at least 1.5 s long; neighbours less than 1 s apart merge. At Fewer, a session with a single weak event is dropped.
-- **Older recordings** have clicks only and no context, so their clicks are kept only where the screen changed nearby.
+**ADR-49: Smart zoom finds stretches of focused work, then a precomputed camera follows the pointer inside each zoom (M9, ZM-1–ZM-7). Confirmed at M9.** Deciding *when* to zoom is kept apart from deciding *where to look*, so one zoom can cover several actions and pan between them, and both halves stay pure and testable.
+- **Suggester** (`SmartZoomSuggester` in `AutoEdit`, UI-free, replacing `AutoZoomSuggester`; the editor's `AutoZoom` turns its suggestions into zooms):
+  1. **Events:** clicks, minus those on chrome or that switch apps (ADR-48), and minus "transit" clicks (the pointer travels more than 0.3 of the frame in the next 0.6 s). Typing bursts of 0.8 s or more (anchored at the last click before them) and drags are events too. Each event has a weight: a click 1, typing 2, a drag 1.5. `ClickChangeProbe` compares the frames about a second before and after each click, within 0.25 of the frame around it, with auto-edit's screen-activity analysis: a click that changed something there weighs 1.5, one that didn't 0.5.
+  2. **Sessions:** events join while the gap is at most 3 s (Fewer 2 s, More 4.5 s), their bounding box fits within twice the zoomed view, and no app switch or long scroll (600 pt, or 1.5 s) comes between them. A session needs a total weight of 1 (Fewer 2, More 0.5).
+  3. **Ranges:** start 0.5 s before the first event; end 1.2 s after the last (0.8 s after typing); at least 1.5 s long; neighbours less than 1 s apart merge.
+- **Older recordings** have clicks only and no context, so their clicks are kept only where the screen changed nearby. Where nothing could be measured, every click counts, as before.
 - **`ZoomSegment` gains:**
   - `mode`: `follow` or `fixed`. Older projects decode as `fixed`, which is today's behavior.
   - `isInstant` and `isEnabled`.
@@ -252,7 +252,8 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
   - **Dead zone:** the view moves only once the target leaves the middle half of the zoomed view.
   - **Motion:** a critically damped spring (about 1.2 Hz) moves the view toward the target. Its center is clamped to [1/(2s), 1 − 1/(2s)] on each axis at scale s, so nothing past the frame shows.
   - **Cost:** the path is computed once per edit and kept in `RenderPlan`. The compositor only interpolates it, so its per-frame work doesn't change.
-- **Easing:** zooms ease with smootherstep over 0.4 s in and 0.6 s out (Calm 0.6/0.8 s, Quick 0.25/0.4 s); Instant is 0.
+- **Easing:** zooms ease with smootherstep over 0.4 s in and 0.6 s out (Calm 0.6/0.8 s, Quick 0.25/0.4 s); Instant is 0. The project's `zoomSettings` hold the speed, "full at start", sensitivity and default level; a project saved before smart zoom has none, so its zooms keep the cubic ease and each zoom's own ease time (`ZoomTrack` with no settings).
+- **Evaluation:** `make eval-zoom` (PRD §11.8) runs the suggester over labeled recordings at each sensitivity, and as each recording would be scored with clicks only, in the same `pankapture-eval` tool as auto-edit's evaluation (ADR-34).
 
 **ADR-50: Imported clips are a layer of the project, placed on the recording's time (M10, MD-1–MD-8).**
 - **Model:**

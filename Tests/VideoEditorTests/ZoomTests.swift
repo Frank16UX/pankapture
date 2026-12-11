@@ -1,4 +1,5 @@
 import AppCore
+import AutoEdit
 import CoreGraphics
 import Foundation
 import Testing
@@ -86,63 +87,137 @@ struct ZoomMathTests {
 
 @Suite("Auto zoom")
 struct AutoZoomTests {
-    private func click(_ time: Double, _ x: Double, _ y: Double) -> RecordingSidecar.Click {
-        RecordingSidecar.Click(time: time, location: CGPoint(x: x, y: y))
+    private func suggestion(_ start: Double, _ end: Double, _ x: Double = 0.5, _ y: Double = 0.5) -> ZoomSuggestion {
+        ZoomSuggestion(range: TimeRange(start: start, end: end), center: CGPoint(x: x, y: y), scale: 2)
     }
 
-    @Test func nearbyClicksFormOneZoom() throws {
-        let clicks = [click(5, 0.30, 0.40), click(5.8, 0.34, 0.42), click(6.5, 0.32, 0.38)]
-        let zooms = AutoZoomSuggester().suggest(clicks: clicks, sourceDuration: 30)
-        #expect(zooms.count == 1)
+    @Test func suggestionsBecomeAutomaticZooms() throws {
+        let zooms = AutoZoom.segments(from: [suggestion(4, 8, 0.95, 0.05)], mode: .follow)
         let zoom = try #require(zooms.first)
         #expect(zoom.isAutomatic)
-        #expect(abs(zoom.range.start - 4.2) < 1e-9)
-        #expect(abs(zoom.range.end - 8.1) < 1e-9)
+        #expect(zoom.mode == .follow)
+        #expect(zoom.range == TimeRange(start: 4, end: 8))
         #expect(abs(zoom.scale - 2) < 1e-9)
-        #expect(abs(zoom.center.x - 0.32) < 1e-6)
-        #expect(abs(zoom.center.y - 0.40) < 1e-6)
+        // Kept inside the frame.
+        #expect(zoom.rect == CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
     }
 
-    @Test func clicksFarApartInTimeSplit() {
-        let clicks = [click(2, 0.5, 0.5), click(10, 0.5, 0.5)]
-        #expect(AutoZoomSuggester().suggest(clicks: clicks, sourceDuration: 30).count == 2)
+    @Test func smartZoomUsesTheProjectsSensitivityAndLevel() {
+        let sidecar = RecordingSidecar(videoSize: CGSize(width: 100, height: 100), duration: 30, clicks: [
+            RecordingSidecar.Click(time: 5, location: CGPoint(x: 0.3, y: 0.3), context: .content),
+        ])
+        let activity = ZoomActivity(sidecar: sidecar)
+        let balanced = AutoZoom.segments(for: activity, settings: ZoomSettings(defaultScale: 3), sourceDuration: 30, mode: .fixed)
+        #expect(balanced.count == 1)
+        #expect(abs((balanced.first?.scale ?? 0) - 3) < 1e-9)
+        // One plain click isn't enough at Fewer.
+        let fewer = AutoZoom.segments(for: activity, settings: ZoomSettings(sensitivity: .fewer), sourceDuration: 30, mode: .fixed)
+        #expect(fewer.isEmpty)
     }
 
-    @Test func clicksFarApartInSpaceSplitAndMeetHalfway() {
-        let clicks = [click(2, 0.1, 0.1), click(3, 0.9, 0.9)]
-        let zooms = AutoZoomSuggester().suggest(clicks: clicks, sourceDuration: 30)
-        #expect(zooms.count == 2)
-        #expect(zooms[0].range.end == zooms[1].range.start)
-        #expect(zooms[0].center.x < 0.5)
-        #expect(zooms[1].center.x > 0.5)
-    }
-
-    @Test func zoomsAreClampedToTheSourceAndFrame() {
-        let clicks = [click(0.1, 0.99, 0.01), click(29.9, 0.01, 0.99)]
-        let zooms = AutoZoomSuggester().suggest(clicks: clicks, sourceDuration: 30)
-        #expect(zooms.count == 2)
-        #expect(zooms[0].range.start == 0)
-        #expect(zooms[0].range.duration >= 2)
-        #expect(zooms[1].range.end == 30)
-        for zoom in zooms {
-            #expect(zoom.rect.minX >= 0 && zoom.rect.maxX <= 1 && zoom.rect.minY >= 0 && zoom.rect.maxY <= 1)
-        }
-    }
-
-    @Test func clicksOutsideTheSourceAreIgnored() {
-        #expect(AutoZoomSuggester().suggest(clicks: [click(-1, 0.5, 0.5), click(40, 0.5, 0.5)], sourceDuration: 30).isEmpty)
-        #expect(AutoZoomSuggester().suggest(clicks: [click(1, 0.5, 0.5)], sourceDuration: 0).isEmpty)
-    }
-
-    @Test func applyingSuggestionsKeepsManualZooms() {
+    @Test func applyingSuggestionsKeepsManualAndAdjustedZooms() throws {
         var project = VideoEditProject(sourceURL: URL(fileURLWithPath: "/tmp/a.mp4"), sourceDuration: 30)
         let manual = project.addZoom(at: 4, duration: 3)
-        project.applyAutoZooms(AutoZoomSuggester().suggest(clicks: [click(5, 0.5, 0.5), click(15, 0.5, 0.5)], sourceDuration: 30))
-        #expect(project.zooms.count == 2)
+        project.applyAutoZooms(AutoZoom.segments(from: [suggestion(4.5, 6), suggestion(14, 16), suggestion(22, 24)], mode: .follow))
+        #expect(project.zooms.count == 3) // the one overlapping the manual zoom is dropped
         #expect(project.zooms.contains(manual))
-        // Re-running replaces automatic zooms instead of stacking them.
-        project.applyAutoZooms(AutoZoomSuggester().suggest(clicks: [click(20, 0.5, 0.5)], sourceDuration: 30))
+
+        // The user changes one automatic zoom; re-running keeps it.
+        var adjusted = try #require(project.zooms.first { $0.range.start == 14 })
+        adjusted.range.end = 17
+        project.updateZoom(adjusted)
+        #expect(project.zooms.first { $0.id == adjusted.id }?.isUserAdjusted == true)
+
+        project.applyAutoZooms(AutoZoom.segments(from: [suggestion(26, 28)], mode: .follow))
+        #expect(project.zooms.map(\.range.start) == [4, 14, 26])
+    }
+
+    @Test func removingAutomaticZoomsKeepsTheOnesYouChanged() throws {
+        var project = VideoEditProject(sourceURL: URL(fileURLWithPath: "/tmp/a.mp4"), sourceDuration: 30)
+        project.applyAutoZooms(AutoZoom.segments(from: [suggestion(2, 4), suggestion(10, 12)], mode: .fixed))
+        var first = try #require(project.zooms.first)
+        first.isInstant = true
+        project.updateZoom(first)
+        project.removeAutomaticZooms()
+        #expect(project.zooms.map(\.id) == [first.id])
+    }
+}
+
+@Suite("Zoom lane")
+struct ZoomLaneTests {
+    private func project() -> VideoEditProject {
+        VideoEditProject(sourceURL: URL(fileURLWithPath: "/tmp/a.mp4"), sourceDuration: 30, zoomSettings: .standard)
+    }
+
+    @Test func splitMakesTwoZoomsWithTheSameSettings() throws {
+        var project = project()
+        let zoom = project.addZoom(at: 2, duration: 6, mode: .follow)
+        let split = project.splitZoom(id: zoom.id, at: 5)
+        let second = try #require(split)
         #expect(project.zooms.count == 2)
-        #expect(project.zooms.filter(\.isAutomatic).first?.range.contains(20) == true)
+        #expect(project.zooms[0].range == TimeRange(start: 2, end: 5))
+        #expect(second.range == TimeRange(start: 5, end: 8))
+        #expect(second.mode == .follow)
+        #expect(second.id != zoom.id)
+        // Too close to an end: nothing happens.
+        #expect(project.splitZoom(id: zoom.id, at: 2.1) == nil)
+    }
+
+    @Test func duplicateGoesRightAfterWhenThereIsRoom() throws {
+        var project = project()
+        let zoom = project.addZoom(at: 2, duration: 3)
+        let duplicated = project.duplicateZoom(id: zoom.id)
+        let copy = try #require(duplicated)
+        #expect(copy.range == TimeRange(start: 5, end: 8))
+        #expect(!copy.isAutomatic)
+        let late = project.addZoom(at: 29.8, duration: 0.2)
+        #expect(project.duplicateZoom(id: late.id) == nil)
+    }
+
+    @Test func turningOffKeepsTheZoomButHidesIt() {
+        var project = project()
+        let zoom = project.addZoom(at: 2, duration: 3)
+        project.setZoomEnabled(false, id: zoom.id)
+        #expect(project.zooms.count == 1)
+        let track = ZoomTrack(zooms: project.zooms, settings: project.zoomSettings)
+        #expect(track.transform(at: 3) == .identity)
+        #expect(track.isEmpty)
+    }
+
+    @Test func applyLevelToAllKeepsEachCenter() {
+        var project = project()
+        let a = project.addZoom(at: 2, duration: 3, center: CGPoint(x: 0.3, y: 0.3))
+        _ = project.addZoom(at: 10, duration: 3, center: CGPoint(x: 0.7, y: 0.6))
+        project.applyZoomScaleToAll(3)
+        #expect(project.zooms.allSatisfy { abs($0.scale - 3) < 1e-9 })
+        let first = project.zooms.first { $0.id == a.id }
+        #expect(abs((first?.center.x ?? 0) - 0.3) < 1e-9)
+    }
+
+    @Test func newZoomsUseTheDefaultLevel() {
+        var project = project()
+        project.zoomSettings?.defaultScale = 2.5
+        let zoom = project.addZoom(at: 1)
+        #expect(abs(zoom.scale - 2.5) < 1e-9)
+    }
+
+    @Test func zoomsSavedBeforeSmartZoomDecodeAsFixedAndOn() throws {
+        let json = """
+        {"id":"\(UUID().uuidString)","range":{"start":1,"end":4},"rect":[[0.25,0.25],[0.5,0.5]],"easeDuration":0.5,"isAutomatic":true}
+        """
+        let zoom = try JSONDecoder().decode(ZoomSegment.self, from: Data(json.utf8))
+        #expect(zoom.mode == .fixed)
+        #expect(zoom.isEnabled)
+        #expect(!zoom.isInstant)
+        #expect(!zoom.isUserAdjusted)
+        #expect(zoom.isReplaceable)
+    }
+
+    @Test func projectsRoundTripZoomSettings() throws {
+        var project = project()
+        project.zoomSettings = ZoomSettings(animation: .calm, startsFull: true, sensitivity: .more, defaultScale: 1.5)
+        _ = project.addZoom(at: 1, mode: .follow)
+        let decoded = try JSONDecoder().decode(VideoEditProject.self, from: JSONEncoder().encode(project))
+        #expect(decoded == project)
     }
 }
