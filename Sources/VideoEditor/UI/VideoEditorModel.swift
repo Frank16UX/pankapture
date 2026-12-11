@@ -44,10 +44,10 @@ final class VideoEditorModel {
     /// deselects auto-edit's item and the transcript's words, so ⌫ and [ ]
     /// act on what's visible.
     var selection: TimeRange? {
-        didSet { if selection != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; transcriptSelection = nil } }
+        didSet { if selection != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; selectedClipID = nil; transcriptSelection = nil } }
     }
     var selectedCut: TimeRange? {
-        didSet { if selectedCut != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; transcriptSelection = nil } }
+        didSet { if selectedCut != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; selectedClipID = nil; transcriptSelection = nil } }
     }
     /// The zoom being edited. While set, the preview shows the unzoomed frame
     /// so the user can position the zoom rectangle over it.
@@ -55,15 +55,33 @@ final class VideoEditorModel {
         didSet {
             // Before the guard: clicking the zoom that's already selected
             // must still deselect the rest.
-            if selectedZoomID != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; transcriptSelection = nil }
+            if selectedZoomID != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; selectedClipID = nil; transcriptSelection = nil }
             guard oldValue != selectedZoomID else { return }
             updatePreviewVideoComposition()
         }
     }
     /// The camera layout being edited (CAM-6).
     var selectedCameraLayoutID: CameraLayoutSegment.ID? {
-        didSet { if selectedCameraLayoutID != nil { selectedAutoItem = nil; transcriptSelection = nil } }
+        didSet { if selectedCameraLayoutID != nil { selectedAutoItem = nil; selectedClipID = nil; transcriptSelection = nil } }
     }
+    /// The imported clip being edited (PRD MD-2).
+    var selectedClipID: MediaClip.ID? {
+        didSet {
+            if oldValue != selectedClipID { syncMessage = nil }
+            guard selectedClipID != nil else { return }
+            selection = nil
+            selectedCut = nil
+            selectedZoomID = nil
+            selectedCameraLayoutID = nil
+            selectedAutoItem = nil
+            transcriptSelection = nil
+        }
+    }
+    /// Files being copied in (PRD MD-1).
+    var importingMediaCount = 0
+    /// The clip Sync to Recording is matching (MD-5), and what it last said.
+    var syncingClipID: MediaClip.ID?
+    var syncMessage: String?
 
     private(set) var filmstrip: [FilmstripFrame] = []
     private(set) var waveforms: [CMPersistentTrackID: Waveform] = [:]
@@ -141,6 +159,10 @@ final class VideoEditorModel {
     /// The loaded background movie when the fill is one (rebuilds need its track).
     @ObservationIgnored private var backgroundVideo: BackgroundVideo?
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
+    /// The movies of imported clips (rebuilds need their tracks).
+    @ObservationIgnored var clipMedia = ClipMedia()
+    @ObservationIgnored var clipMediaTask: Task<Void, Never>?
+    @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored private var history = UndoHistory<VideoEditProject>()
     @ObservationIgnored private var tracks: LoadedTracks?
     @ObservationIgnored private var currentEdit: EditComposition?
@@ -284,6 +306,7 @@ final class VideoEditorModel {
             if let url = project.background.fill.videoURL {
                 backgroundVideo = try? await BackgroundVideo.load(url: url)
             }
+            if !project.media.isEmpty { clipMedia = await ClipMedia.load(for: project) }
             if media.camera != nil, let background = project.camera?.background,
                background.isActive, background.effectiveMatte == .person {
                 // Before the first preview frame needs the model (CAM-7).
@@ -390,6 +413,7 @@ final class VideoEditorModel {
         refreshUndoState()
         if let id = selectedZoomID, !updated.zooms.contains(where: { $0.id == id }) { selectedZoomID = nil }
         if let id = selectedCameraLayoutID, !updated.cameraLayouts.contains(where: { $0.id == id }) { selectedCameraLayoutID = nil }
+        if let id = selectedClipID, updated.clip(id) == nil { selectedClipID = nil }
         if let cut = selectedCut, !updated.cuts.contains(cut) { selectedCut = nil }
         if let item = selectedAutoItem, updated.autoEdit?.range(of: item) == nil { selectedAutoItem = nil }
 
@@ -398,13 +422,16 @@ final class VideoEditorModel {
         if old.background.fill.videoURL != updated.background.fill.videoURL {
             // A background movie is a track of the composition.
             loadBackgroundVideo(updated.background.fill.videoURL)
-        } else if timelineChanged {
+        } else if !clipMedia.matches(updated) {
+            // Imported movies are tracks too.
+            loadClipMedia()
+        } else if timelineChanged || old.clips.map(\.trackPlacement) != updated.clips.map(\.trackPlacement) {
             // Rebuilding the player item on every drag tick is wasteful; the
             // timeline redraws immediately and the preview follows shortly.
             scheduleRebuild(delay: isContinuousEdit ? .milliseconds(200) : .zero)
         } else if old.background != updated.background || old.zoomFillsFrame != updated.zoomFillsFrame || old.camera != updated.camera
                     || old.zoomSettings != updated.zoomSettings
-                    || old.cameraLayouts != updated.cameraLayouts
+                    || old.cameraLayouts != updated.cameraLayouts || old.clips != updated.clips
                     || old.captions != updated.captions || (updated.captions?.isEnabled == true && old.transcript != updated.transcript)
                     || (old.zooms != updated.zooms && selectedZoomID == nil) {
             // While a zoom is being edited the preview ignores zooms, so
@@ -480,6 +507,8 @@ final class VideoEditorModel {
     /// Splits the footage at the playhead (VE-3); the parts can then be
     /// selected and deleted.
     func splitAtPlayhead() {
+        // A selected clip under the playhead splits instead of the footage.
+        if splitSelectedClipAtPlayhead() { return }
         edit { $0.addSplit(at: playhead) }
     }
 
@@ -580,6 +609,7 @@ final class VideoEditorModel {
         selection = nil
         selectedCut = nil
         selectedZoomID = nil
+        selectedClipID = nil
         selectedCameraLayoutID = id
         inspectorSection = .camera
     }
@@ -643,6 +673,8 @@ final class VideoEditorModel {
             removeSelectedZoom()
         } else if selectedCameraLayoutID != nil {
             removeSelectedCameraLayout()
+        } else if let id = selectedClipID {
+            edit { $0.removeClip(id: id) }
         } else if let cut = selectedCut {
             removeCut(cut)
         } else if selection != nil {
@@ -656,6 +688,7 @@ final class VideoEditorModel {
         selectedCut = nil
         selectedZoomID = nil
         selectedCameraLayoutID = nil
+        selectedClipID = nil
         selectedAutoItem = nil
         transcriptSelection = nil
     }
@@ -825,11 +858,12 @@ final class VideoEditorModel {
         .preview(frameRate: media?.frameRate ?? 30, zoomEnabled: selectedZoomID == nil, zoomPaths: zoomPaths)
     }
 
-    private func rebuildPlayerItem(seekToSource source: Double) {
+    func rebuildPlayerItem(seekToSource source: Double) {
         guard let media, let tracks else { return }
         do {
             let edit = try CompositionBuilder.build(
-                source: media, tracks: tracks, project: project, options: previewOptions(), background: backgroundVideo
+                source: media, tracks: tracks, project: project, options: previewOptions(), background: backgroundVideo,
+                clipMedia: clipMedia
             )
             let item = AVPlayerItem(asset: edit.composition)
             item.videoComposition = edit.videoComposition
@@ -848,10 +882,7 @@ final class VideoEditorModel {
     }
 
     private func updatePreviewVideoComposition() {
-        guard let media, let edit = currentEdit, let item = player.currentItem,
-              let videoTrack = edit.composition.tracks(withMediaType: .video).first(where: {
-                  $0.trackID != edit.cameraTrackID && $0.trackID != edit.backgroundTrackID
-              }) else { return }
+        guard let media, let edit = currentEdit, let item = player.currentItem else { return }
         let options = previewOptions()
         let plan = RenderPlan(
             project: project,
@@ -868,9 +899,10 @@ final class VideoEditorModel {
         item.videoComposition = CompositionBuilder.makeVideoComposition(
             plan: plan,
             source: media,
-            videoTrackID: videoTrack.trackID,
+            videoTrackID: edit.videoTrackID,
             backgroundTrackID: edit.backgroundTrackID,
             cameraTrackID: edit.cameraTrackID,
+            clipTrackIDs: edit.clipTrackIDs,
             duration: edit.composition.duration,
             frameRate: options.frameRate,
             force: false
@@ -882,10 +914,8 @@ final class VideoEditorModel {
     }
 
     private func updatePreviewAudioMix() {
-        guard let media, let edit = currentEdit else { return }
-        player.currentItem?.audioMix = CompositionBuilder.audioMix(
-            for: edit.composition, source: media, volumes: project.trackVolumes, timeline: edit.timeline
-        )
+        guard let edit = currentEdit else { return }
+        player.currentItem?.audioMix = CompositionBuilder.audioMix(for: edit, volumes: project.trackVolumes)
     }
 
     // MARK: Persistence
@@ -1121,6 +1151,8 @@ final class VideoEditorModel {
         saveDraftNow()
         rebuildTask?.cancel()
         backgroundTask?.cancel()
+        clipMediaTask?.cancel()
+        syncTask?.cancel()
         exportTask?.cancel()
         autoEditTask?.cancel()
         voiceTask?.cancel()

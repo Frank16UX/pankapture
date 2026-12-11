@@ -90,7 +90,7 @@ struct LaneBlock: Equatable {
 /// Hides what a zoomed lane draws past its ends. Unzoomed, `pad` leaves
 /// room for grips that stick out at the ends; zoomed, items are cut
 /// cleanly at the lane's edge.
-private struct LaneMask: View {
+struct LaneMask: View {
     let scale: TimelineScale
     var pad: CGFloat = 8
 
@@ -116,19 +116,29 @@ struct TimelineView: View {
     static let filmstripHeight: CGFloat = 56
     static let zoomLaneHeight: CGFloat = 30
     static let cameraLaneHeight: CGFloat = 30
+    static let mediaLaneHeight: CGFloat = 30
     static let audioLaneHeight: CGFloat = 34
     static let autoEditLaneHeight: CGFloat = 22
     static let scrollerHeight: CGFloat = 8
 
-    private var hasCameraLane: Bool { model.media?.camera != nil }
+    private var hasCameraLane: Bool { model.media?.camera != nil || model.project.hasCameraClips }
+    /// Imported clips' lanes (MD-2): screen and full-frame clips once
+    /// anything is imported; camera clips once there are some.
+    private var mediaLanes: [MediaClip.Lane] {
+        var lanes: [MediaClip.Lane] = []
+        if !model.project.media.isEmpty { lanes.append(.main) }
+        if model.project.hasCameraClips { lanes.append(.camera) }
+        return lanes
+    }
 
     private var totalHeight: CGFloat {
         let audio = CGFloat(model.visibleAudioTracks.count)
         let autoEdit: CGFloat = model.project.autoEdit == nil ? 0 : 1
         let camera: CGFloat = hasCameraLane ? 1 : 0
+        let media = CGFloat(mediaLanes.count)
         let lanes = Self.rulerHeight + Self.filmstripHeight + Self.zoomLaneHeight + audio * Self.audioLaneHeight
-            + autoEdit * Self.autoEditLaneHeight + camera * Self.cameraLaneHeight + Self.scrollerHeight
-        return lanes + PK.Spacing.xs * (3 + audio + autoEdit + camera)
+            + autoEdit * Self.autoEditLaneHeight + camera * Self.cameraLaneHeight + media * Self.mediaLaneHeight + Self.scrollerHeight
+        return lanes + PK.Spacing.xs * (3 + audio + autoEdit + camera + media)
     }
 
     var body: some View {
@@ -152,6 +162,10 @@ struct TimelineView: View {
                     CameraLayoutLane(model: model, scale: scale)
                         .frame(height: Self.cameraLaneHeight)
                 }
+                ForEach(mediaLanes, id: \.self) { lane in
+                    MediaLane(model: model, scale: scale, lane: lane)
+                        .frame(height: Self.mediaLaneHeight)
+                }
                 ForEach(model.visibleAudioTracks) { track in
                     WaveformLane(model: model, scale: scale, track: track)
                         .frame(height: Self.audioLaneHeight)
@@ -166,6 +180,11 @@ struct TimelineView: View {
             }
             .coordinateSpace(.named(Self.space))
             .clipped()
+            // Movies, pictures and GIFs dropped here are placed where they land (MD-1, MD-2).
+            .dropDestination(for: URL.self) { urls, location in
+                model.importMedia(urls, placeAt: scale.time(location.x))
+                return true
+            }
             .background {
                 ScrollWheelCatcher { event, x in handleScroll(event, x: x, scale: scale) }
             }
@@ -1112,7 +1131,7 @@ private struct CameraLayoutLane: View {
 
 /// Grip at either end of a zoom or layout block: drag to change when it
 /// starts or stops.
-private struct EdgeHandle: View {
+struct EdgeHandle: View {
     static let width: CGFloat = 10
     let isStart: Bool
 

@@ -42,6 +42,8 @@ public struct RenderPlan: Sendable, Equatable {
     /// The editor turns zoom off while the user positions a zoom rectangle.
     public var zoomEnabled: Bool
     public var altersFrame: Bool
+    /// Imported clips with what's needed to draw them (ADR-50).
+    public var clips: [RenderClip]
 
     /// - Parameters:
     ///   - shortSideCap: resolution cap, never upscaling (the preview, MP4
@@ -84,7 +86,8 @@ public struct RenderPlan: Sendable, Equatable {
         self.backgroundOrientation = backgroundOrientation
         self.zoomTrack = ZoomTrack(zooms: project.zooms, settings: project.zoomSettings, paths: zoomPaths)
         self.zoomFillsFrame = project.zoomFillsFrame
-        let camera = hasCameraTrack ? (project.camera ?? .standard) : nil
+        // An imported camera clip draws the camera layer even without a webcam (MD-4).
+        let camera = hasCameraTrack || project.hasCameraClips ? (project.camera ?? .standard) : nil
         self.camera = camera.flatMap { CameraLayoutMath.showsCamera(segments: project.cameraLayouts, isVisible: $0.isVisible) ? $0 : nil }
         self.cameraLayouts = project.cameraLayouts
         self.cameraOrientation = cameraOrientation
@@ -93,12 +96,20 @@ public struct RenderPlan: Sendable, Equatable {
         self.captions = project.captionTrack(timeline: self.timeline, portrait: renderSize.height > renderSize.width)
         self.zoomEnabled = zoomEnabled
         self.altersFrame = background.altersFrame
+        self.clips = project.clips.compactMap { clip in
+            project.mediaItem(clip.mediaID).map { RenderClip(clip: clip, item: $0) }
+        }
     }
 
     /// When false, frames are a plain scaled copy of the source and the much
     /// cheaper built-in compositor is used instead of `VideoEditCompositor`.
     public var needsCustomCompositor: Bool {
-        altersFrame || camera != nil || captions != nil || (zoomEnabled && !zoomTrack.isEmpty)
+        altersFrame || camera != nil || captions != nil || (zoomEnabled && !zoomTrack.isEmpty) || !clips.isEmpty
+    }
+
+    /// The clip of each lane showing at source `time` (lanes never overlap).
+    public func activeClips(at time: Double) -> [RenderClip] {
+        clips.filter { time >= $0.clip.range.start && time < $0.clip.range.end }
     }
 
     /// Where the camera layer usually sits in the output, pixels,
@@ -125,6 +136,39 @@ public struct RenderPlan: Sendable, Equatable {
         var geometry: [Double]
         var shadow: Bool
         var fill: VideoBackground.Fill
+    }
+}
+
+/// An imported clip as the renderer needs it: placement plus its media's
+/// shape and orientation.
+public struct RenderClip: Sendable, Equatable {
+    public var clip: MediaClip
+    /// Upright size, pixels.
+    public var size: CGSize
+    /// Rotation that turns a movie's frames upright (pictures are decoded upright).
+    public var orientation: CGImagePropertyOrientation
+    /// The picture's file; `nil` for a movie, whose frames come from its lane's track.
+    public var pictureURL: URL?
+    /// Has transparency (a GIF): drawn over what's beneath, without bars.
+    public var isOverlay: Bool
+
+    public init(clip: MediaClip, item: MediaItem) {
+        self.clip = clip
+        self.size = item.size
+        self.orientation = item.isMovie ? item.orientation : .up
+        self.pictureURL = item.isMovie ? nil : item.url
+        self.isOverlay = item.wasGIF
+    }
+}
+
+/// A clip's picture for one output frame.
+public struct ClipFrame {
+    public var clip: RenderClip
+    public var image: CIImage
+
+    public init(clip: RenderClip, image: CIImage) {
+        self.clip = clip
+        self.image = image
     }
 }
 
@@ -179,15 +223,21 @@ public struct FrameRenderer: Sendable {
         backdrop: CIImage? = nil,
         background: CIImage? = nil,
         camera cameraFrame: CIImage? = nil,
+        clips: [ClipFrame] = [],
         caption: CIImage? = nil,
         matteSmoother: MatteSmoother? = nil
     ) -> CIImage {
         let upright = source.oriented(plan.orientation)
-        let frame = upright.transformed(by: CGAffineTransform(translationX: -upright.extent.minX, y: -upright.extent.minY))
+        var frame = upright.transformed(by: CGAffineTransform(translationX: -upright.extent.minX, y: -upright.extent.minY))
         let size = frame.extent.size
         let canvas = canvasRect
 
         let sourceTime = plan.timeline.sourceTime(forOutput: time)
+        // A Screen clip takes the recording's place before zooms, corners
+        // and shadow apply to it (MD-3).
+        if let screen = clips.first(where: { $0.clip.clip.role == .screen }) {
+            frame = clipImage(screen, in: CGRect(origin: .zero, size: size), at: sourceTime, over: frame)
+        }
         // Full-frame zoom moves a camera over the canvas; otherwise the zoom
         // crops the source inside the (fixed) video rect.
         var camera = CGAffineTransform.identity
@@ -243,8 +293,14 @@ public struct FrameRenderer: Sendable {
         }
         // The webcam stays put while the video zooms; a full-frame zoom
         // moves it along with everything else.
-        if let cameraFrame, let layer = cameraLayer(cameraFrame, at: sourceTime, zoom: camera, smoother: matteSmoother) {
+        let cameraClip = clips.first { $0.clip.clip.role == .camera }
+        if cameraFrame != nil || cameraClip != nil,
+           let layer = cameraLayer(cameraFrame, clip: cameraClip, at: sourceTime, zoom: camera, smoother: matteSmoother) {
             frameImage = layer.composited(over: frameImage)
+        }
+        // A Full Frame clip covers everything but the captions (MD-3).
+        if let full = clips.first(where: { $0.clip.clip.role == .fullFrame }) {
+            frameImage = clipImage(full, in: canvas, at: sourceTime, over: frameImage.cropped(to: canvas))
         }
         // Captions sit on the canvas, unaffected by zooms.
         if let caption { frameImage = caption.composited(over: frameImage) }
@@ -254,7 +310,11 @@ public struct FrameRenderer: Sendable {
     /// The webcam frame cropped to the layer's shape, with a soft shadow,
     /// at source `time`: at `plan.cameraRect` (moved by `zoom`, a full-frame
     /// zoom's camera), or on its way to filling the canvas or hiding (CAM-6).
-    func cameraLayer(_ frame: CIImage, at time: Double = 0, zoom: CGAffineTransform = .identity, smoother: MatteSmoother? = nil) -> CIImage? {
+    ///
+    /// An imported camera clip (MD-4) takes the webcam's place, everywhere
+    /// or only while the camera fills the frame, dissolving at its ends.
+    func cameraLayer(_ frame: CIImage?, clip: ClipFrame? = nil, at time: Double = 0, zoom: CGAffineTransform = .identity,
+                     smoother: MatteSmoother? = nil) -> CIImage? {
         guard let overlay = plan.camera, let usual = plan.cameraRect?.applying(zoom), usual.width > 1, usual.height > 1 else { return nil }
         let state = CameraLayoutMath.state(at: time, segments: plan.cameraLayouts, isVisible: overlay.isVisible)
         guard state.visibility > 0.001 else { return nil }
@@ -266,24 +326,53 @@ public struct FrameRenderer: Sendable {
             width: usual.width + (canvas.width - usual.width) * fullness,
             height: usual.height + (canvas.height - usual.height) * fullness
         )
-        guard let layer = cameraLayer(frame, overlay: overlay, in: rect, cornerRadius: overlay.cornerRadius(for: usual.size) * (1 - fullness),
+
+        // The picture going into the layer, upright (and the webcam mirrored).
+        let webcam = frame.map { webcamUpright($0, mirrored: overlay.isMirrored) }
+        var input = webcam
+        var visibility = state.visibility
+        if let clip {
+            let scope = clip.clip.clip.cameraScope == .whenFull ? state.fullness : 1
+            let weight = clip.clip.clip.opacity(at: time) * scope
+            let picture = upright(clip.image, orientation: clip.clip.orientation)
+            if let webcam, weight < 0.999 {
+                if weight > 0.001 {
+                    // Both cropped to the layer's shape, as each is on its
+                    // own, so the framing doesn't jump when the blend ends.
+                    let base = centerCropped(webcam, toAspect: rect.width / rect.height)
+                    let faded = fitted(picture, in: base.extent, fit: .fill).applyingFilter("CIColorMatrix", parameters: [
+                        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(weight)),
+                    ])
+                    input = faded.composited(over: base).cropped(to: base.extent)
+                }
+            } else {
+                input = picture
+                if webcam == nil { visibility *= weight }
+            }
+        }
+        guard let input, visibility > 0.001 else { return nil }
+        guard let layer = cameraLayer(input, overlay: overlay, in: rect, cornerRadius: overlay.cornerRadius(for: usual.size) * (1 - fullness),
                                       shadow: 1 - fullness, time: time, smoother: smoother) else { return nil }
-        guard state.visibility < 0.999 else { return layer }
+        guard visibility < 0.999 else { return layer }
         let fade = CIFilter.colorMatrix()
         fade.inputImage = layer
-        fade.aVector = CIVector(x: 0, y: 0, z: 0, w: CGFloat(state.visibility))
+        fade.aVector = CIVector(x: 0, y: 0, z: 0, w: CGFloat(visibility))
         return fade.outputImage ?? layer
     }
 
-    /// The webcam frame filling `rect` (center-cropped to its shape), masked
-    /// to `cornerRadius`, over a soft shadow of strength `shadow` (0…1).
-    private func cameraLayer(_ frame: CIImage, overlay: CameraOverlay, in rect: CGRect, cornerRadius radius: CGFloat, shadow: CGFloat,
+    /// The webcam frame upright at the origin, mirrored if the layer is.
+    private func webcamUpright(_ frame: CIImage, mirrored: Bool) -> CIImage {
+        let image = upright(frame, orientation: plan.cameraOrientation)
+        guard mirrored else { return image }
+        return image.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -image.extent.width, y: 0))
+    }
+
+    /// The camera picture (`image`, upright) filling `rect` (center-cropped
+    /// to its shape), masked to `cornerRadius`, over a soft shadow of
+    /// strength `shadow` (0…1).
+    private func cameraLayer(_ image: CIImage, overlay: CameraOverlay, in rect: CGRect, cornerRadius radius: CGFloat, shadow: CGFloat,
                              time: Double, smoother: MatteSmoother?) -> CIImage? {
-        var image = frame.oriented(plan.cameraOrientation)
-        image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
-        if overlay.isMirrored {
-            image = image.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -image.extent.width, y: 0))
-        }
+        var image = image
         // Blur, replace, or remove the background on the upright frame, so
         // a replacement picture is never turned or mirrored.
         if let processed = CameraMatte.apply(overlay.background, to: image, quality: plan.cameraMatteQuality, smoother: smoother, time: time) {
@@ -345,6 +434,58 @@ public struct FrameRenderer: Sendable {
             .cropped(to: padded)
             .transformed(by: offset)
         return masked.composited(over: shadowImage)
+    }
+
+    // MARK: Clips
+
+    /// `image` turned upright by `orientation`, with its origin at (0, 0).
+    func upright(_ image: CIImage, orientation: CGImagePropertyOrientation) -> CIImage {
+        let turned = orientation == .up ? image : image.oriented(orientation)
+        return turned.transformed(by: CGAffineTransform(translationX: -turned.extent.minX, y: -turned.extent.minY))
+    }
+
+    /// `image` scaled to fit or fill `rect`, centered, cropped to it.
+    /// The middle of `image` with `aspect` (width / height), moved to the origin.
+    func centerCropped(_ image: CIImage, toAspect aspect: CGFloat) -> CIImage {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0, aspect > 0, aspect.isFinite else { return image }
+        let size = extent.width / extent.height > aspect
+            ? CGSize(width: extent.height * aspect, height: extent.height)
+            : CGSize(width: extent.width, height: extent.width / aspect)
+        let crop = CGRect(x: extent.midX - size.width / 2, y: extent.midY - size.height / 2, width: size.width, height: size.height)
+        return image.cropped(to: crop).transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
+    }
+
+    func fitted(_ image: CIImage, in rect: CGRect, fit: MediaClip.Fit, scale extra: CGFloat = 1) -> CIImage {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0, extent.width.isFinite, extent.height.isFinite else { return image }
+        let ratios = (rect.width / extent.width, rect.height / extent.height)
+        let scale = (fit == .fill ? max(ratios.0, ratios.1) : min(ratios.0, ratios.1)) * extra
+        let size = CGSize(width: extent.width * scale, height: extent.height * scale)
+        let transform = CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+        return image.transformed(by: transform).cropped(to: rect)
+    }
+
+    /// A Screen or Full Frame clip drawn into `rect` over `base`: fitted
+    /// or filled, on black unless it has its own transparency, pushed in
+    /// (MD-8) and faded by its crossfade (MD-3).
+    func clipImage(_ frame: ClipFrame, in rect: CGRect, at time: Double, over base: CIImage) -> CIImage {
+        let clip = frame.clip.clip
+        let opacity = clip.opacity(at: time)
+        guard opacity > 0.001 else { return base }
+        var image = fitted(upright(frame.image, orientation: frame.clip.orientation), in: rect, fit: clip.fit,
+                           scale: CGFloat(clip.pushInScale(at: time)))
+        if !frame.clip.isOverlay {
+            image = image.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: rect))
+        }
+        if opacity < 0.999 {
+            image = image.applyingFilter("CIColorMatrix", parameters: [
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(opacity)),
+            ])
+        }
+        return image.composited(over: base)
     }
 
     // MARK: Pieces

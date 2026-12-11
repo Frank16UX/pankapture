@@ -255,10 +255,12 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **Easing:** zooms ease with smootherstep over 0.4 s in and 0.6 s out (Calm 0.6/0.8 s, Quick 0.25/0.4 s); Instant is 0. The project's `zoomSettings` hold the speed, "full at start", sensitivity and default level; a project saved before smart zoom has none, so its zooms keep the cubic ease and each zoom's own ease time (`ZoomTrack` with no settings).
 - **Evaluation:** `make eval-zoom` (PRD §11.8) runs the suggester over labeled recordings at each sensitivity, and as each recording would be scored with clicks only, in the same `pankapture-eval` tool as auto-edit's evaluation (ADR-34).
 
-**ADR-50: Imported clips are a layer of the project, placed on the recording's time (M10, MD-1–MD-8).**
+**ADR-50: Imported clips are a layer of the project, placed on the recording's time (M10, MD-1–MD-8). Confirmed at M10.**
 - **Model:**
   - `VideoEditProject.media` lists the imported files: id, kind, file name, duration, natural size, and whether it has sound.
   - `VideoEditProject.clips` lists the placements: id, media id, range (source seconds), slip offset into the media, role (`screen`, `fullFrame`, `camera`), Fit or Fill, crossfade, and sound (`muted` or `replacesMicrophone`).
+  - As built, a clip also has a `rate` (media seconds per source second: 1, or a drift correction from sync), a camera scope (everywhere, or only where the camera fills the frame), push-in, and the confidence of its last sync. An item also records its orientation and whether it was a GIF.
+  - Older projects decode with no media and no clips.
 - **Files** are copied to `Media/<uuid>.<ext>`, as backgrounds are (ADR-24). On import, a GIF becomes an HEVC-with-alpha movie (ImageIO frames into `AVAssetWriter`), so every moving clip is a movie and pictures are stills.
 - **Composition:**
   - Screen and Full Frame clips share one lane; camera clips have another. Clips in a lane never overlap, so each lane is a single extra composition track.
@@ -268,8 +270,14 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
     - **Full Frame:** over the whole canvas.
     - **Camera:** through the camera layer, so shape, layouts, matte and background effects (CAM-1–CAM-6) apply unchanged.
 - **Sound:** a clip whose sound replaces the microphone adds its audio for its range, and the audio mix silences the microphone there.
+- **As built:**
+  - Clip media are inserted per kept segment, before the speed changes are applied, so they get the same scaling as the screen. A lane with sounding clips also gets an audio track.
+  - Pictures have no track. The compositor reads them with ImageIO (at most 3840 px) into a cache and draws them by time.
+  - `ClipMedia` loads the imported movies from their files once per set of items. The editor rebuilds the composition only when a clip's placement changes (media, range, offset, rate, lane or sound). Any other clip change, such as fit, crossfade or push-in, only refreshes the video composition.
+  - The microphone fades out and back in over 50 ms around each replaced range.
+  - A camera clip dissolves over the webcam during its crossfade. Where there's no webcam, the camera layer itself fades in and out.
 
-**ADR-51: Sync by sound uses FFT cross-correlation of onset envelopes, then a fine waveform match (M10, MD-5).**
+**ADR-51: Sync by sound uses FFT cross-correlation of onset envelopes, then a fine waveform match (M10, MD-5). Confirmed at M10.**
 - **Method:**
   1. Both the microphone track and the clip's sound are decoded to 16 kHz mono (`MicrophoneAudio`) and turned into onset-strength envelopes at 100 Hz (spectral flux).
   2. The envelopes are cross-correlated with vDSP FFTs over the whole overlap, which gives the coarse offset.
@@ -277,6 +285,11 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **Confidence:** the main peak's height over the best peak more than 0.5 s away. Below 3, the clip is reported as not matched.
 - **Drift:** clips longer than 10 min are measured again near their end. A difference of more than half a frame becomes a rate correction, because a phone's clock drifts by tens of milliseconds over 20 minutes.
 - **Why this works:** it needs no timecode or slate, since the phone's microphone hears the same voice.
+- **As built** (`SoundSync` in `AutoEdit`):
+  - The waveform match uses up to 20 s from the middle of the overlap. It scores the absolute correlation, because two microphones can be wired with opposite polarity, and interpolates between samples.
+  - The drift check matches windows of up to 120 s near the start and end of the part both heard, each within ±1 s of the first offset. The windows stay 2 s inside that part, so a clip that started before the recording, or stopped after it, is still measured.
+  - Inside each window, three 5 s pieces of waveform are matched and the median kept. A longer piece smears under drift (6 ms over 20 s at 300 ppm), about a voice's pitch period, so a neighboring cycle could win.
+  - Measured on synthetic speech: offsets within 1 ms without drift, and within 2 ms at a drift of 300 ppm, including clips that run 5 s past either end of the recording. Matching a 20 min clip against a 25 min recording takes about 1 s in a debug build, plus decoding.
 
 **ADR-52: Agent tools are a stdio MCP helper that drives the running app through a local socket (M11, AG-1–AG-8).**
 - **The helper:**

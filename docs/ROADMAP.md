@@ -188,17 +188,17 @@ Zooms follow focused work instead of every click (PRD §5.13, ADR-48, ADR-49).
 Clips cover the screen, the whole frame or the camera; a phone or camera take syncs by sound (PRD §5.14, ADR-50, ADR-51).
 
 1. **Model and storage**
-   - [ ] Media layer in the project; copies in `Media/`; GIFs turned into movies on import (ADR-50)
-   - [ ] Import by drag or ⌘I; Media pane (MD-1)
-   - [ ] Media lane: place, move, trim, slip, split, delete (MD-2)
+   - [x] Media layer in the project; copies in `Media/`; GIFs turned into movies on import (ADR-50)
+   - [x] Import by drag or ⌘I; Media pane (MD-1)
+   - [x] Media lane: place, move, trim, slip, split, delete (MD-2)
 2. **Rendering**
-   - [ ] Screen, Full Frame and Camera clips; Fit or Fill; crossfades (MD-3); preview and exports (MD-7)
-   - [ ] Imported camera everywhere, only for Camera Only, or for ranges (MD-4)
+   - [x] Screen, Full Frame and Camera clips; Fit or Fill; crossfades (MD-3); preview and exports (MD-7)
+   - [x] Imported camera everywhere, only for Camera Only, or for ranges (MD-4)
 3. **Sync**
-   - [ ] Sync to Recording by sound, with confidence and drift correction; frame nudges (MD-5, ADR-51)
-   - [ ] Clip sound in place of the microphone (MD-6)
+   - [x] Sync to Recording by sound, with confidence and drift correction; frame nudges (MD-5, ADR-51)
+   - [x] Clip sound in place of the microphone (MD-6)
 4. **Extras**
-   - [ ] Picture push-in (MD-8)
+   - [x] Picture push-in (MD-8)
 
 **QA:** a phone video filmed alongside a 15 min recording syncs within a frame at its start and its end; the preview holds 30 fps on the M1 with a camera clip and background removal; picture and GIF clips in MP4 and GIF exports.
 

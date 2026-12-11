@@ -232,6 +232,7 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "s": model.save()
             case "x": model.cutSelection()
             case "e": if model.media != nil { model.isShowingExportSheet = true }
+            case "i": if model.media != nil { model.showImportPanel() }
             case "w": window.performClose(nil)
             default: return false
             }
@@ -244,6 +245,15 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         // ⌘+ arrives with Shift on most layouts.
         if flags == [.command, .shift], key == "+" || key == "=" {
             model.zoomTimeline(by: 1.5)
+            return true
+        }
+        // ⌥← / ⌥→ move the selected clip's content a frame (MD-5).
+        if flags == .option, model.selectedClipID != nil {
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: model.nudgeSelectedClip(frames: -1)
+            case kVK_RightArrow: model.nudgeSelectedClip(frames: 1)
+            default: return false
+            }
             return true
         }
         guard flags.subtracting(.shift).isEmpty else { return false }

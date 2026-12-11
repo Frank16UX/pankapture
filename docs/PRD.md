@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v1 feature-complete (M0–M6, M7 partly); manual QA and performance pass pending. M8 (smart editing) built; the default-provider decision and the matte track remain ([ROADMAP M8](ROADMAP.md#m8--smart-editing)). v2 planned (M9–M12): smart zoom, imported media, agent tools, chapters and a sharing site (§5.13–5.17). M9 (smart zoom) built; its manual QA and a labeled evaluation set remain ([ROADMAP M9](ROADMAP.md#m9--smart-zoom)) |
+| **Status** | v1 feature-complete (M0–M6, M7 partly); manual QA and performance pass pending. M8 (smart editing) built; the default-provider decision and the matte track remain ([ROADMAP M8](ROADMAP.md#m8--smart-editing)). v2 planned (M9–M12): smart zoom, imported media, agent tools, chapters and a sharing site (§5.13–5.17). M9 (smart zoom) built; its manual QA and a labeled evaluation set remain ([ROADMAP M9](ROADMAP.md#m9--smart-zoom)). M10 (imported media) built; its manual QA with a phone video remains ([ROADMAP M10](ROADMAP.md#m10--imported-media)) |
 | **Owner** | Franklin Perez |
 | **Last updated** | 2026-12-11 |
 | **Platform** | macOS 15 Sequoia or later, Apple Silicon only |
@@ -317,14 +317,14 @@ Pictures, GIFs and videos placed over the recording: b-roll, or a sharper camera
 
 | ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| MD-1 | **Import:** drag files onto the editor or the timeline, or choose **Import Media…** (⌘I). Videos (MOV, MP4; H.264, HEVC, ProRes), pictures (PNG, JPEG, HEIC) and animated GIFs. Files are copied into the app's storage, so moving or deleting the original doesn't break the project. The Media pane lists what's imported, with duration and size. | Must | M10 |
-| MD-2 | **Clips on a Media lane:** place an item at the playhead or drop it on the lane; move it, drag either edge to trim it, slip it (choose which part of the clip plays), split and delete it, like the other lanes. Clips sit on the recording's time, as zooms do, so cuts and speed changes keep them on the same footage. Pictures last 4 s by default. Clips of the same kind never overlap. | Must | M10 |
-| MD-3 | **What a clip covers**, per clip: **Screen** (in place of the screen recording, inside its padding, corners and shadow), **Full Frame** (the whole video, background included) or **Camera** (in place of the webcam, keeping the camera's shape, position, layouts and background effect). Fit or Fill. Screen and Full Frame clips can crossfade in and out (0–1 s). | Must | M10 |
-| MD-4 | **A better camera:** a video from a phone or camera becomes the camera for the whole recording, only where the camera fills the frame (Camera Only, CAM-6), or for chosen ranges; the webcam stays everywhere else. A recording made without a webcam can use an imported camera too. | Must | M10 |
-| MD-5 | **Sync by sound:** for a clip filmed at the same time, **Sync to Recording** lines it up by matching its sound with the microphone track, to within a frame, and says how sure it is; long clips are also corrected for clock drift. A take filmed separately, or one that doesn't match, is placed by hand; ⌥← / ⌥→ nudges it by a frame. | Must | M10 |
-| MD-6 | **Clip sound:** muted by default (the microphone continues). Per clip, its sound can replace the microphone for its range (a better microphone on the camera). | Should | M10 |
-| MD-7 | Clips show in the preview and in MP4 and GIF exports. The transcript and captions keep following the recording's microphone. | Must | M10 |
-| MD-8 | Pictures can push in slowly while they show. | Could | M10 |
+| MD-1 | **Import:** drag files onto the editor or the timeline, or choose **Import Media…** (⌘I). Videos (MOV, MP4; H.264, HEVC, ProRes), pictures (PNG, JPEG, HEIC) and animated GIFs. Files are copied into the app's storage, so moving or deleting the original doesn't break the project. The Media pane lists what's imported, with duration and size. | Must | M10 ✅ |
+| MD-2 | **Clips on a Media lane:** place an item at the playhead or drop it on the lane; move it, drag either edge to trim it, slip it (choose which part of the clip plays), split and delete it, like the other lanes. Clips sit on the recording's time, as zooms do, so cuts and speed changes keep them on the same footage. Pictures last 4 s by default. Clips of the same kind never overlap. | Must | M10 ✅ |
+| MD-3 | **What a clip covers**, per clip: **Screen** (in place of the screen recording, inside its padding, corners and shadow), **Full Frame** (the whole video, background included) or **Camera** (in place of the webcam, keeping the camera's shape, position, layouts and background effect). Fit or Fill. Screen and Full Frame clips can crossfade in and out (0–1 s). | Must | M10 ✅ |
+| MD-4 | **A better camera:** a video from a phone or camera becomes the camera for the whole recording, only where the camera fills the frame (Camera Only, CAM-6), or for chosen ranges; the webcam stays everywhere else. A recording made without a webcam can use an imported camera too. | Must | M10 ✅ |
+| MD-5 | **Sync by sound:** for a clip filmed at the same time, **Sync to Recording** lines it up by matching its sound with the microphone track, to within a frame, and says how sure it is; long clips are also corrected for clock drift. A take filmed separately, or one that doesn't match, is placed by hand; ⌥← / ⌥→ nudges it by a frame. | Must | M10 ✅ |
+| MD-6 | **Clip sound:** muted by default (the microphone continues). Per clip, its sound can replace the microphone for its range (a better microphone on the camera). | Should | M10 ✅ |
+| MD-7 | Clips show in the preview and in MP4 and GIF exports. The transcript and captions keep following the recording's microphone. | Must | M10 ✅ |
+| MD-8 | Pictures can push in slowly while they show. | Could | M10 ✅ |
 
 ### 5.15 Agent tools
 

@@ -1,6 +1,7 @@
 import AppCore
 import AVFoundation
 import CoreImage
+import ImageIO
 import Synchronization
 
 /// The single instruction our compositions use: it spans the whole output and
@@ -15,10 +16,13 @@ final class VideoEditInstruction: NSObject, AVVideoCompositionInstructionProtoco
     let backgroundTrackID: CMPersistentTrackID?
     /// The webcam track, when its layer is drawn (ADR-25).
     let cameraTrackID: CMPersistentTrackID?
+    /// Each lane's imported movies (ADR-50).
+    let clipTrackIDs: [MediaClip.Lane: CMPersistentTrackID]
     let renderer: FrameRenderer
 
     var requiredSourceTrackIDs: [NSValue]? {
-        [sourceTrackID, backgroundTrackID, cameraTrackID].compactMap { $0 }.map { NSNumber(value: $0) }
+        ([sourceTrackID, backgroundTrackID, cameraTrackID].compactMap { $0 } + clipTrackIDs.values.sorted())
+            .map { NSNumber(value: $0) }
     }
 
     init(
@@ -26,12 +30,14 @@ final class VideoEditInstruction: NSObject, AVVideoCompositionInstructionProtoco
         sourceTrackID: CMPersistentTrackID,
         backgroundTrackID: CMPersistentTrackID?,
         cameraTrackID: CMPersistentTrackID?,
+        clipTrackIDs: [MediaClip.Lane: CMPersistentTrackID] = [:],
         renderer: FrameRenderer
     ) {
         self.timeRange = timeRange
         self.sourceTrackID = sourceTrackID
         self.backgroundTrackID = backgroundTrackID
         self.cameraTrackID = cameraTrackID
+        self.clipTrackIDs = clipTrackIDs
         self.renderer = renderer
     }
 }
@@ -58,6 +64,8 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
     }
 
     private let backdrop = Mutex<Backdrop?>(nil)
+    /// Imported pictures, decoded once (ADR-50).
+    private let pictures = Mutex<[URL: CIImage]>([:])
     /// One per compositor: the preview and each export see their own frames in order.
     private let matteSmoother = MatteSmoother()
 
@@ -96,6 +104,16 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
         let caption = renderer.plan.captions.flatMap { track in
             track.cue(at: outputTime).flatMap { CaptionRasterizer.shared.image(for: $0, track: track, canvas: renderer.plan.renderSize) }
         }
+        // Each lane's clip here: a movie's frame from its track, or a picture.
+        let sourceTime = renderer.plan.timeline.sourceTime(forOutput: outputTime)
+        let clips = renderer.plan.activeClips(at: sourceTime).compactMap { clip -> ClipFrame? in
+            if let url = clip.pictureURL {
+                return picture(url).map { ClipFrame(clip: clip, image: $0) }
+            }
+            return instruction.clipTrackIDs[clip.clip.lane]
+                .flatMap { request.sourceFrame(byTrackID: $0) }
+                .map { ClipFrame(clip: clip, image: CIImage(cvPixelBuffer: $0)) }
+        }
         var image: CIImage
         let sourceBuffer = request.sourceFrame(byTrackID: instruction.sourceTrackID)
         if let sourceBuffer {
@@ -105,6 +123,7 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
                 backdrop: backdrop,
                 background: background,
                 camera: camera,
+                clips: clips,
                 caption: caption,
                 matteSmoother: matteSmoother
             )
@@ -145,6 +164,24 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
             return space
         }
         return colorSpace
+    }
+
+    /// Largest side an imported picture is decoded at.
+    static let pictureMaxPixelSize = 3840
+
+    /// An imported picture, upright, decoded once and kept for the
+    /// compositor's life (pictures are few and the preview reuses them).
+    private func picture(_ url: URL) -> CIImage? {
+        if let cached = pictures.withLock({ $0[url] }) { return cached }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: Self.pictureMaxPixelSize,
+              ] as CFDictionary) else { return nil }
+        let picture = CIImage(cgImage: image)
+        pictures.withLock { $0[url] = picture }
+        return picture
     }
 
     /// The fill + shadow for this plan, rendered to a bitmap once and reused

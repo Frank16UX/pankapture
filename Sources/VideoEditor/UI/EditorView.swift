@@ -30,6 +30,11 @@ struct EditorView: View {
                 PreviewArea(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .bottom) { ExportStatusView(model: model) }
+                    // Dropped media cover the recording from the playhead (MD-1).
+                    .dropDestination(for: URL.self) { urls, _ in
+                        model.importMedia(urls, placeAt: model.playhead)
+                        return true
+                    }
                 TransportBar(model: model)
                 TimelineView(model: model)
             }
@@ -71,7 +76,8 @@ struct EditorView: View {
                 .disabled(model.media == nil)
                 .help("Split at Playhead — S")
             Button("Delete", systemImage: "trash", action: model.deleteSelected)
-                .disabled(model.selection == nil && model.selectedZoomID == nil && model.selectedCameraLayoutID == nil)
+                .disabled(model.selection == nil && model.selectedZoomID == nil && model.selectedCameraLayoutID == nil
+                    && model.selectedClipID == nil)
                 .help("Delete the Selected Segment or Zoom — ⌫")
             Button("Add Zoom", systemImage: "plus.magnifyingglass", action: model.addZoomAtPlayhead)
                 .disabled(model.media == nil)

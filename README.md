@@ -45,8 +45,9 @@ Video editor (after a recording: the thumbnail, the notification, or **Edit Last
 | Key | Action |
 |---|---|
 | Space · J K L · ← → | play/pause · back, pause, faster · step a frame (⇧ = 1 s) |
-| S · drag on the filmstrip · ⌫ | split at the playhead · select a range · delete the selected part or zoom |
+| S · drag on the filmstrip · ⌫ | split at the playhead · select a range · delete the selected part, zoom or clip |
 | I · O · Z | trim start / end at the playhead · add a zoom |
+| ⌘I · ⌥← ⌥→ | import videos, pictures or GIFs (or drop them on the editor) · nudge the selected clip a frame |
 | ⌘S · ⌘E · ⌘Z / ⇧⌘Z | save edits · export · undo / redo |
 
 `pankapture://capture/area` (and `/previous`) open the overlay from launchers; non-interactive URL commands are off by default.

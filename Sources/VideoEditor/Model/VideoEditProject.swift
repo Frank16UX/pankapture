@@ -252,6 +252,10 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
     public var captions: CaptionSettings?
     /// Noise removal and loudness for the microphone (PRD AU-1, AU-2).
     public var voice: VoiceProcessing?
+    /// Imported pictures and movies (PRD MD-1, ADR-50).
+    public var media: [MediaItem]
+    /// Where imported media cover the recording (PRD MD-2, MD-3).
+    public var clips: [MediaClip]
 
     public init(
         sourceURL: URL,
@@ -270,7 +274,9 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         autoEdit: AutoEditLayer? = nil,
         transcript: Transcript? = nil,
         captions: CaptionSettings? = nil,
-        voice: VoiceProcessing? = nil
+        voice: VoiceProcessing? = nil,
+        media: [MediaItem] = [],
+        clips: [MediaClip] = []
     ) {
         self.version = Self.currentVersion
         self.sourceURL = sourceURL
@@ -290,11 +296,14 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         self.transcript = transcript
         self.captions = captions
         self.voice = voice
+        self.media = media
+        self.clips = clips
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, sourceURL, sourceDuration, trim, cuts, zooms, speedSegments, background, trackVolumes
         case zoomFillsFrame, splits, camera, cameraLayouts, autoEdit, transcript, captions, voice, zoomSettings
+        case media, clips
     }
 
     /// Keys added after version 1 are optional, so older saved projects open.
@@ -318,6 +327,8 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         transcript = try container.decodeIfPresent(Transcript.self, forKey: .transcript)
         captions = try container.decodeIfPresent(CaptionSettings.self, forKey: .captions)
         voice = try container.decodeIfPresent(VoiceProcessing.self, forKey: .voice)
+        media = try container.decodeIfPresent([MediaItem].self, forKey: .media) ?? []
+        clips = try container.decodeIfPresent([MediaClip].self, forKey: .clips) ?? []
     }
 
     /// The user's cuts plus auto-edit's enabled ones: what the timeline
@@ -361,6 +372,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
     /// True when nothing was changed (export can be a straight copy).
     public var isUnedited: Bool {
         cuts.isEmpty && zooms.isEmpty && speedSegments.isEmpty && camera?.isVisible != true && cameraLayouts.isEmpty
+            && clips.isEmpty
             && (autoEdit.map { $0.cuts.isEmpty && $0.speedSegments.isEmpty } ?? true)
             && !(captions?.isEnabled == true && transcript != nil)
             && voice?.isActive != true
@@ -419,6 +431,7 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
             return segment
         }
         splits = splits.filter { $0 > 0 && $0 < duration }
+        adaptClips(to: full)
         if var layer = autoEdit {
             layer.pauses = layer.pauses.compactMap { item in
                 guard let range = item.pause.range.clamped(to: full) else { return nil }
