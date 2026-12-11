@@ -141,13 +141,36 @@ extension VideoEditorModel {
     /// Lines the selected clip up with the recording by their sound, then
     /// says how sure the match is.
     func syncSelectedClip() {
-        guard canSyncSelectedClip, let clip = selectedClip, let item = selectedClipItem, let media else { return }
-        let id = clip.id
+        guard canSyncSelectedClip, let id = selectedClipID else { return }
+        syncingClipID = id
+        syncMessage = nil
+        syncTask = Task { [weak self] in
+            guard let self else { return }
+            let outcome = await syncClip(id)
+            guard !Task.isCancelled else { return }
+            syncingClipID = nil
+            syncTask = nil
+            // Shown with the clip it's about; another clip may be selected by now.
+            if selectedClipID == id { syncMessage = outcome.message }
+        }
+    }
+
+    /// What Sync to Recording did, in words, and whether it moved the clip.
+    struct SyncOutcome {
+        var message: String
+        var match: SoundSync.Match?
+        var applied = false
+    }
+
+    /// Matches a clip's sound with the microphone track and lines the clip
+    /// up (MD-5, ADR-51), as one undo step.
+    func syncClip(_ id: MediaClip.ID) async -> SyncOutcome {
+        guard let media, let clip = project.clip(id), let item = project.mediaItem(clip.mediaID), item.hasAudio else {
+            return SyncOutcome(message: "The clip has no sound to match.")
+        }
         let recording = media.url
         let clipURL = item.url
         let frameDuration = frameDuration
-        syncingClipID = id
-        syncMessage = nil
         let work = Task.detached(priority: .userInitiated) { () async throws -> (SoundSync.Match?, Double, Double) in
             async let reference = SoundSync.decodeMicrophone(of: recording)
             async let sound = SoundSync.decodeClip(clipURL)
@@ -155,32 +178,32 @@ extension VideoEditorModel {
             let match = SoundSync.match(reference: microphone.samples, clip: clipAudio.samples, frameDuration: frameDuration)
             return (match, microphone.startTime, clipAudio.startTime)
         }
-        syncTask = Task { [weak self] in
-            let outcome: Result<(SoundSync.Match?, Double, Double), any Error>
-            do {
-                outcome = .success(try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() })
-            } catch {
-                outcome = .failure(error)
-            }
-            guard let self, !Task.isCancelled else { return }
-            syncingClipID = nil
-            syncTask = nil
-            switch outcome {
-            case let .success((match?, microphoneStart, clipStart)) where match.isMatched:
-                let mediaStart = microphoneStart + match.offset - clipStart / match.rate
-                var applied = false
-                edit { applied = $0.applySync(id: id, mediaStart: mediaStart, rate: match.rate, confidence: match.confidence) }
-                let drift = abs(match.rate - 1) > 1e-7 ? ", clock drift corrected" : ""
-                syncMessage = applied
+        let outcome: Result<(SoundSync.Match?, Double, Double), any Error>
+        do {
+            outcome = .success(try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() })
+        } catch {
+            outcome = .failure(error)
+        }
+        switch outcome {
+        case let .success((match?, microphoneStart, clipStart)) where match.isMatched:
+            // Deleted while its sound was being matched.
+            guard project.clip(id) != nil else { return SyncOutcome(message: "The clip was removed.", match: match) }
+            let mediaStart = microphoneStart + match.offset - clipStart / match.rate
+            var applied = false
+            edit { applied = $0.applySync(id: id, mediaStart: mediaStart, rate: match.rate, confidence: match.confidence) }
+            let drift = abs(match.rate - 1) > 1e-7 ? ", clock drift corrected" : ""
+            Log.editor.info("Sync matched: offset \(match.offset)s, confidence \(match.confidence), rate \(match.rate)")
+            return SyncOutcome(
+                message: applied
                     ? "Synced: \(Self.confidenceText(match.confidence))\(drift)."
-                    : "The sound matches, but another clip is where it lines up."
-                Log.editor.info("Sync matched: offset \(match.offset)s, confidence \(match.confidence), rate \(match.rate)")
-            case .success:
-                syncMessage = "The sound doesn't match the recording. Place the clip by hand; ⌥← and ⌥→ move it a frame."
-            case let .failure(error):
-                syncMessage = error.localizedDescription
-                Log.editor.error("Sync failed: \(error.localizedDescription, privacy: .public)")
-            }
+                    : "The sound matches, but another clip is where it lines up.",
+                match: match, applied: applied
+            )
+        case let .success((match, _, _)):
+            return SyncOutcome(message: "The sound doesn't match the recording. Place the clip by hand; ⌥← and ⌥→ move it a frame.", match: match)
+        case let .failure(error):
+            Log.editor.error("Sync failed: \(error.localizedDescription, privacy: .public)")
+            return SyncOutcome(message: error.localizedDescription)
         }
     }
 

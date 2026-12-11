@@ -215,14 +215,18 @@ public struct ClipMedia {
     }
 
     public var movies: [MediaItem.ID: Movie]
+    /// Every movie a load tried, including any that couldn't be read, so an
+    /// unreadable file doesn't make every edit load the movies again.
+    public var attempted: Set<MediaItem.ID>
 
-    public init(movies: [MediaItem.ID: Movie] = [:]) {
+    public init(movies: [MediaItem.ID: Movie] = [:], attempted: Set<MediaItem.ID>? = nil) {
         self.movies = movies
+        self.attempted = attempted ?? Set(movies.keys)
     }
 
-    /// Whether this holds the movies of exactly `project`'s media.
+    /// Whether this was loaded for exactly `project`'s movies.
     public func matches(_ project: VideoEditProject) -> Bool {
-        Set(movies.keys) == Set(project.media.filter(\.isMovie).map(\.id))
+        attempted == Set(project.media.filter(\.isMovie).map(\.id))
     }
 
     /// The project's imported movies. One that can't be read is left out,
@@ -241,7 +245,7 @@ public struct ClipMedia {
                 Log.editor.error("Imported movie unavailable: \(error.localizedDescription, privacy: .public)")
             }
         }
-        return ClipMedia(movies: movies)
+        return ClipMedia(movies: movies, attempted: Set(urls.keys))
     }
 
     private static func load(_ url: URL) async throws -> sending Movie {

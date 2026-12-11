@@ -86,32 +86,70 @@ struct SoundSyncTests {
         #expect(match.map { !$0.isMatched } ?? true)
     }
 
+    /// `seconds` of `sound` from `start`, heard by a camera whose clock runs
+    /// `rate` clip seconds per sound second.
+    private func driftingClip(of sound: [Float], start: Double, seconds: Double, rate: Double, seed: UInt64) -> [Float] {
+        let count = Int(seconds * Self.rate)
+        var random = Generator(state: seed)
+        var clip = [Float](repeating: 0, count: count)
+        for n in 0..<count {
+            let position = start * Self.rate + Double(n) / rate
+            let index = Int(position)
+            let fraction = Float(position - Double(index))
+            let value = sound[index] * (1 - fraction) + sound[index + 1] * fraction
+            clip[n] = 0.5 * value + Float.random(in: -0.01...0.01, using: &random)
+        }
+        return clip
+    }
+
     /// Two clocks that run at slightly different speeds drift apart over a
     /// long take; the match measures that and returns it as a rate.
     @Test func correctsClockDrift() throws {
         let recording = speech(seconds: 120, seed: 8)
         let offset = 10.0
         let clipRate = 1.0003 // clip seconds per recording second
-        let count = Int(90 * Self.rate)
-        var random = Generator(state: 9)
-        var clip = [Float](repeating: 0, count: count)
-        for n in 0..<count {
-            let position = offset * Self.rate + Double(n) / clipRate
-            let index = Int(position)
-            let fraction = Float(position - Double(index))
-            let value = recording[index] * (1 - fraction) + recording[index + 1] * fraction
-            clip[n] = 0.5 * value + Float.random(in: -0.01...0.01, using: &random)
-        }
+        let clip = driftingClip(of: recording, start: offset, seconds: 90, rate: clipRate, seed: 9)
         let match = try #require(SoundSync.match(reference: recording, clip: clip, driftCheckDuration: 60))
         #expect(match.isMatched)
-        #expect(abs(match.rate - clipRate) < 0.00002)
-        // Within a frame (MD-5); the drift smears each 20 s waveform match
-        // by a few milliseconds.
-        #expect(abs(match.offset - offset) < 0.01)
+        #expect(abs(match.rate - clipRate) < 0.00001)
+        // Well within a frame (MD-5).
+        #expect(abs(match.offset - offset) < 0.002)
         // The clip's last second lands where it was heard.
         let end = match.offset + 89 / match.rate
-        #expect(abs(end - (offset + 89 / clipRate)) < 0.01)
+        #expect(abs(end - (offset + 89 / clipRate)) < 0.002)
     }
+
+    /// A long take that runs past either end of the recording: the drift
+    /// is measured only where both heard the same sound.
+    struct Overhang: Sendable, CustomTestStringConvertible {
+        /// Sound seconds where the recording starts and ends.
+        var recording: ClosedRange<Double>
+        /// Sound seconds where the clip starts.
+        var clipStart: Double
+        var testDescription: String
+
+        static let all = [
+            Overhang(recording: 0.5...120, clipStart: 0, testDescription: "clip starts 0.5 s before the recording"),
+            Overhang(recording: 5...120, clipStart: 0, testDescription: "clip starts 5 s before the recording"),
+            Overhang(recording: 0...95, clipStart: 10, testDescription: "clip ends 5 s after the recording"),
+        ]
+    }
+
+    @Test(arguments: Overhang.all)
+    func correctsDriftWhenTheClipRunsPastTheRecording(_ overhang: Overhang) throws {
+        let sound = speech(seconds: 121, seed: 12)
+        let recording = Array(sound[Int(overhang.recording.lowerBound * Self.rate)..<Int(overhang.recording.upperBound * Self.rate)])
+        let clipRate = 1.0003
+        let clip = driftingClip(of: sound, start: overhang.clipStart, seconds: 90, rate: clipRate, seed: 13)
+        let offset = overhang.clipStart - overhang.recording.lowerBound
+        let match = try #require(SoundSync.match(reference: recording, clip: clip, driftCheckDuration: 60))
+        #expect(match.isMatched)
+        #expect(abs(match.rate - clipRate) < 0.00001)
+        #expect(abs(match.offset - offset) < 0.002)
+        let end = match.offset + 89 / match.rate
+        #expect(abs(end - (offset + 89 / clipRate)) < 0.002)
+    }
+
 
     @Test func shortClipsAreNotCheckedForDrift() throws {
         let recording = speech(seconds: 40, seed: 10)
