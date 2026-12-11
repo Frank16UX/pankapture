@@ -224,6 +224,103 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 
 **ADR-34: Prompts and the default provider are chosen by an offline evaluation.** `pankapture-eval` (`make eval`) is a separate executable target, not part of the app bundle. It runs the app's analysis and prompt over labeled recordings kept outside the repo (PRD §11), caching each sample's transcript. It scores mistakes (by overlap, ±0.3 s), content lost, false positives on controls, and pause intent against a pass bar. The report carries a fingerprint of the prompt and schema, so runs can be compared.
 
+### v2 decisions (proposed; each is confirmed or revised when its milestone lands)
+
+**ADR-48: Recordings save an activity log beside their clicks (M9, REC-16).** The click-only sidecar can't tell a click that only brings a window forward from one that does something, and it can't drive a camera that follows the pointer.
+- **Sidecar version 2:** `RecordingSidecar` gains optional fields, so version 1 files still decode:
+  - each click's **context** (`content`, `menuBar`, `dock`, `titleBar`) and whether it **switched apps**;
+  - **typing bursts** (start and end; key-downs less than 1.2 s apart join one burst; times only, never key codes);
+  - **scroll bursts** (time, place, amount), **drags** (start, end, bounds), and **front-app switches** (time, bundle ID).
+- **Pointer path:** `Sidecars/<video>.pointer`, little-endian `Float32` triples (output seconds, x, y; normalized, top-left origin). Samples come from the global mouse-moved and dragged event monitors, throttled to 60 Hz, and only while the pointer moves, so there's no polling timer. 15 min of constant movement is under 700 KB.
+- **Click context** comes from `CGWindowListCopyWindowInfo` at click time: a Dock-owned window is `dock`; the menu bar's window level or band is `menuBar`; the top 28 pt of a standard window is `titleBar`. `switchedApp` compares the front app before and 150 ms after the click. This needs no new permission and reads no window content.
+- **Typing** comes from the keystroke display's existing key monitor (REC-12), so it's recorded only when Accessibility is granted.
+- **Clock:** every time goes through the recording's `PauseTimeline`, like the frames, so the log lines up with the video after pauses.
+
+**ADR-49: Smart zoom finds stretches of focused work, then a precomputed camera follows the pointer inside each zoom (M9, ZM-1–ZM-7).** Deciding *when* to zoom is kept apart from deciding *where to look*, so one zoom can cover several actions and pan between them, and both halves stay pure and testable.
+- **Suggester** (`SmartZoomSuggester`, replacing `AutoZoomSuggester`):
+  1. **Events:** clicks, minus those on chrome or that switch apps (ADR-48), and minus "transit" clicks (the pointer travels more than 0.3 of the frame in the next 0.6 s). A click counts for more when auto-edit's screen-activity analysis shows change within 0.25 of the frame in the second after it. Typing bursts of 0.8 s or more, drags, and runs of clicks are events too.
+  2. **Sessions:** events join while the gap is at most 3 s (Fewer 2 s, More 4.5 s) and their bounding box fits within twice the zoomed view.
+  3. **Ranges:** start 0.5 s before the first event; end 1.2 s after the last (0.8 s after typing); at least 1.5 s long; neighbours less than 1 s apart merge. At Fewer, a session with a single weak event is dropped.
+- **Older recordings** have clicks only and no context, so their clicks are kept only where the screen changed nearby.
+- **`ZoomSegment` gains:**
+  - `mode`: `follow` or `fixed`. Older projects decode as `fixed`, which is today's behavior.
+  - `isInstant` and `isEnabled`.
+  - `isUserAdjusted`: re-running auto zoom replaces only automatic zooms that aren't adjusted.
+- **Follow camera:**
+  - **Path:** for each follow zoom, a camera path sampled at 30 Hz over the zoom's range.
+  - **Target:** the pointer, or the typing anchor while typing (the last click before the burst).
+  - **Dead zone:** the view moves only once the target leaves the middle half of the zoomed view.
+  - **Motion:** a critically damped spring (about 1.2 Hz) moves the view toward the target. Its center is clamped to [1/(2s), 1 − 1/(2s)] on each axis at scale s, so nothing past the frame shows.
+  - **Cost:** the path is computed once per edit and kept in `RenderPlan`. The compositor only interpolates it, so its per-frame work doesn't change.
+- **Easing:** zooms ease with smootherstep over 0.4 s in and 0.6 s out (Calm 0.6/0.8 s, Quick 0.25/0.4 s); Instant is 0.
+
+**ADR-50: Imported clips are a layer of the project, placed on the recording's time (M10, MD-1–MD-8).**
+- **Model:**
+  - `VideoEditProject.media` lists the imported files: id, kind, file name, duration, natural size, and whether it has sound.
+  - `VideoEditProject.clips` lists the placements: id, media id, range (source seconds), slip offset into the media, role (`screen`, `fullFrame`, `camera`), Fit or Fill, crossfade, and sound (`muted` or `replacesMicrophone`).
+- **Files** are copied to `Media/<uuid>.<ext>`, as backgrounds are (ADR-24). On import, a GIF becomes an HEVC-with-alpha movie (ImageIO frames into `AVAssetWriter`), so every moving clip is a movie and pictures are stills.
+- **Composition:**
+  - Screen and Full Frame clips share one lane; camera clips have another. Clips in a lane never overlap, so each lane is a single extra composition track.
+  - Clip media go into those tracks over the same kept ranges and speed changes as the screen, as the webcam track does (ADR-25). A synced camera therefore stays in sync through cuts and speed-ups.
+  - The compositor gets each lane's frame by track ID and draws it by role:
+    - **Screen:** in the video's rect, under zooms.
+    - **Full Frame:** over the whole canvas.
+    - **Camera:** through the camera layer, so shape, layouts, matte and background effects (CAM-1–CAM-6) apply unchanged.
+- **Sound:** a clip whose sound replaces the microphone adds its audio for its range, and the audio mix silences the microphone there.
+
+**ADR-51: Sync by sound uses FFT cross-correlation of onset envelopes, then a fine waveform match (M10, MD-5).**
+- **Method:**
+  1. Both the microphone track and the clip's sound are decoded to 16 kHz mono (`MicrophoneAudio`) and turned into onset-strength envelopes at 100 Hz (spectral flux).
+  2. The envelopes are cross-correlated with vDSP FFTs over the whole overlap, which gives the coarse offset.
+  3. A waveform correlation within ±20 ms of that offset refines it to well under a frame.
+- **Confidence:** the main peak's height over the best peak more than 0.5 s away. Below 3, the clip is reported as not matched.
+- **Drift:** clips longer than 10 min are measured again near their end. A difference of more than half a frame becomes a rate correction, because a phone's clock drifts by tens of milliseconds over 20 minutes.
+- **Why this works:** it needs no timecode or slate, since the phone's microphone hears the same voice.
+
+**ADR-52: Agent tools are a stdio MCP helper that drives the running app through a local socket (M11, AG-1–AG-8).**
+- **The helper:**
+  - `pankapture-mcp` is an executable target, copied into `Pankapture.app/Contents/Helpers/` and signed with the app's identity (ADR-8).
+  - It speaks MCP over stdio: JSON-RPC 2.0, written by hand like the AI clients (ADR-10), against the protocol revision current when it's built (2026-07-28 at the time of writing).
+  - It forwards each tool call to the app over a Unix domain socket at `Application Support/Pankapture/Agent/agent.sock`, in a folder with mode 0700. The app accepts only a peer with the same user ID (`getpeereid`).
+  - If the socket is missing, the helper opens the app in the background (`open -g -b`) and waits up to 10 s.
+- **In the app:**
+  - `AgentBridge`, wired in the app target, maps the `AgentTools` protocol onto the editor and the library.
+  - Edits go through `VideoEditorModel.edit(coalescingKey:)` with a fresh key per call, so each call is one undo step named after the tool.
+  - Times cross the boundary as output seconds (what the editor shows) and are converted to source seconds through `Timeline` in exactly one place.
+  - Frames render through the export path at most 1280 px wide and return as PNG image content.
+  - Transcription, auto-edit, export and upload report MCP progress notifications.
+  - Sharing tools wait for the user's answer in an app sheet (AG-6).
+- **Rejected:**
+  - **An HTTP server on localhost:** any web page can reach localhost, so it would need tokens and Origin checks.
+  - **Editing project files directly:** it would fight the open editor and get no checks, no preview and no undo.
+  - **Headless rendering:** the owner chose to watch the edits happen.
+
+**ADR-53: Chapters, title, summary and cover are made on the Mac and stored in the project (M12, CH-1–CH-4).**
+- **Model:** `VideoEditProject.chapters` (start in source seconds, title, description) and `metadata` (title, summary, cover time and template options).
+- **Generation:** one checked model call (as in ADR-33) over the transcript's sentences with their times. Chapters must start at sentence starts, the first at 0, at least 20 s apart, with 3–12 chapters depending on length. Without a provider, section-break pauses (AE-2) propose where chapters start.
+- **Outputs:**
+  - MP4s get a QuickTime chapter track (a text track associated with the video); the site gets WebVTT chapters.
+  - The cover is a CoreGraphics template (frame, scrim, title, date and duration) saved as a 1920 × 1080 JPEG. It's also the link preview image.
+
+**ADR-54: Sharing encodes HLS on the Mac and stores it in the owner's Cloudflare R2, served by a Worker behind signed cookies (M12).** Details are in [SHARING.md](SHARING.md).
+- **Encoding:** one compositing pass feeds one VideoToolbox session per quality level, with a keyframe forced at every 6 s segment boundary so the versions line up for switching. `AVAssetWriter` in Apple HLS fMP4 mode (passthrough) cuts the segments, and the app writes the playlists.
+- **Upload:** presigned PUTs go straight to R2.
+- **The site:**
+  - Next.js on Cloudflare Workers through OpenNext; React Router on Workers is the fallback.
+  - Neon Postgres through its serverless driver, and Better Auth with sign-up closed.
+  - It checks access and sets a short-lived cookie for that video; the Worker then streams media from its R2 binding.
+- **Cost:** about $5–15 a month.
+- **Rejected:**
+  - **A managed video service:** it needs the full source uploaded, and its storage or above-1080p encoding costs grow; one caps at 1080p.
+  - **A self-hosted media server:** it needs a VM.
+  - **HEVC or AV1:** playback gaps (ADR-30).
+
+**ADR-55: The sharing site lives in `web/` of this repository, with its own workflow (M12).**
+- **Layout:** a pnpm workspace in `web/`.
+- **Workflow:** `web.yml` typechecks, tests and builds pull requests that touch `web/**`, and deploys with Wrangler from `main`. The Cloudflare API token is in a `web` environment limited to `main`, as in ADR-29. `release.yml` ignores `web/**`, so site changes don't publish a Mac release.
+- **API contract:** the Swift client and the site share a versioned JSON API (SHARING §6), tested on both sides against the same fixture files.
+- **Why one repo:** one pull request can change both sides of the upload API. The repo is public, so the site keeps no secrets in code; they all live in Cloudflare and GitHub environment secrets.
+
 ## 3. Module map
 
 ```
@@ -242,9 +339,15 @@ Pankapture (executable, app shell)
  │  smart editing (M8, macOS 26+), service modules
  ├── Transcription  on-device speech-to-text, transcript model                      → AppCore
  ├── AIProviders    BYOK clients (Anthropic, OpenAI-compatible), Keychain keys      → AppCore
- └── AutoEdit       mic extraction, pauses, screen activity, rules, model pass     → AppCore, Transcription, AIProviders
+ ├── AutoEdit       mic extraction, pauses, screen activity, rules, model pass     → AppCore, Transcription, AIProviders
+ │
+ │  v2 (planned), service modules
+ ├── AgentTools     MCP wire types, tool schemas, input checks (M11)              → AppCore
+ └── Sharing        site API client, device token, upload queue (M12)             → AppCore
 
 pankapture-eval (executable, developer tool, not bundled)                           → AutoEdit, Transcription, AIProviders
+pankapture-mcp  (executable, bundled in Contents/Helpers; M11)                      → AgentTools
+web/            (TypeScript site on Cloudflare Workers; not part of the Swift package; M12)
 ```
 
 **Rules**
@@ -329,6 +432,11 @@ Three spaces exist and bugs live at their borders. Convert in one place per boun
 | Processed voice | `~/Library/Application Support/Pankapture/ProcessedAudio/<video>-<path hash>.<setting>.m4a` (+ `.json`) | Cleaned-up microphone audio, regenerated on demand (ADR-38) |
 | Auto-edit suggestions | inside the video's project (`Edits/<video>.json`, key `autoEdit`) | `AutoEditLayer`: pauses, removals, pacing, user overrides (ADR-35) |
 | AI provider | `UserDefaults["ai.providerConfiguration"]`; the key in the Keychain (service `com.franklinperez.Pankapture.ai-provider`) | `ProviderConfiguration` JSON, no secrets (ADR-32) |
+| Pointer path (v2) | `~/Library/Application Support/Pankapture/Sidecars/<video>.pointer` | `Float32` triples: output seconds, x, y (ADR-48) |
+| Imported media (v2) | `~/Library/Application Support/Pankapture/Media/<uuid>.<ext>` | copies of imported videos and pictures; GIFs as movies (ADR-50) |
+| Agent socket (v2) | `~/Library/Application Support/Pankapture/Agent/agent.sock` | Unix domain socket in a 0700 folder, same user only (ADR-52) |
+| Sharing (v2) | `UserDefaults["sharing.site"]`; the device token in the Keychain; each recording's link in the library index (schema V3) | ADR-54 |
+| Upload queue (v2) | `~/Library/Application Support/Pankapture/Uploads/<video id>/` | encoded versions and a manifest until uploaded (SHARING §5) |
 
 File names use `CaptureFileNamer`: `Pankapture 2026-10-19 at 14.27.05.png`, with ` (2)`, ` (3)` on collision.
 

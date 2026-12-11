@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | v1 feature-complete (M0–M6, M7 partly); manual QA and performance pass pending. M8 (smart editing) built; the default-provider decision and the matte track remain ([ROADMAP M8](ROADMAP.md#m8--smart-editing)) |
+| **Status** | v1 feature-complete (M0–M6, M7 partly); manual QA and performance pass pending. M8 (smart editing) built; the default-provider decision and the matte track remain ([ROADMAP M8](ROADMAP.md#m8--smart-editing)). v2 planned (M9–M12): smart zoom, imported media, agent tools, chapters and a sharing site (§5.13–5.17) |
 | **Owner** | Franklin Perez |
-| **Last updated** | 2026-10-26 |
+| **Last updated** | 2026-12-11 |
 | **Platform** | macOS 15 Sequoia or later, Apple Silicon only |
-| **Distribution** | Personal use: GitHub release DMG + one-line Terminal installer, self-signed (not notarized), no App Store, no accounts, no network except the update check and AI providers the user configures (§5.12) |
+| **Distribution** | Personal use: GitHub release DMG + one-line Terminal installer, self-signed (not notarized), no App Store, no accounts, no network except the update check, AI providers the user configures (§5.12), and the user's own sharing site once they connect one (§5.16) |
 
 ---
 
@@ -31,14 +31,18 @@ It replaces three separate tools in one daily workflow:
 - **G6: Feel native.** It follows the system's look and feel, light / dark / system appearance, accessibility settings, and keyboard-first workflows.
 - **G7: Private by default.** Everything is local. Nothing leaves the Mac unless the user explicitly shares it, or sends it to an AI provider they configured themselves (§5.12).
 - **G8: Edit by speech.** A rough recording becomes a tight, captioned video in minutes: dead air, filler words, and retakes are suggested for removal and stay one click away from undo.
+- **G9: Zoom where it matters.** Automatic zooms follow what the viewer needs to see, not every click (v2).
+- **G10: Hand off to an agent.** A coding agent can see, edit and export a recording with the app's own tools, live in the editor, every change undoable (v2).
+- **G11: Share by link, on your own site.** A recording becomes a link with chapters, captions and an adaptive player, hosted on infrastructure the owner controls for a few dollars a month (v2).
 
-### Non-goals (v1)
-- Cloud upload, share links, team workspaces, accounts, payments.
+### Non-goals
+- Team workspaces, public sign-up, more than one uploader, payments. (Sharing is owner-only, on a site the owner deploys, §5.16–5.17.)
+- Video processing or AI on the sharing site: the Mac prepares everything before upload.
 - Paying for, proxying, or metering anyone's AI inference. AI features use the user's own key or a local model (§5.12).
 - Windows/Linux/Intel builds.
 - Mac App Store distribution (the sandbox would constrain global hotkeys and capture).
-- Live streaming, multi-camera production, or timeline editing beyond the features below.
-- Telemetry or analytics of any kind.
+- Live streaming, switching cameras while recording, or timeline editing beyond the features below. Imported clips cover part of the recording; nothing is inserted (§5.14).
+- Telemetry or analytics of any kind, view counts on the sharing site included.
 
 ## 3. Users and use cases
 
@@ -56,6 +60,9 @@ It replaces three separate tools in one daily workflow:
 | U8 | Trim the start/end, cut mistakes, zoom into details, export MP4 or GIF | Several per week |
 | U9 | Find "that screenshot from last Tuesday with the error message" | Weekly |
 | U10 | Clean up a walkthrough without scrubbing through it: drop dead air, "um"s, and retakes, keep the deliberate pauses, add captions in English or Spanish, make the voice clear | Several per week |
+| U11 | Cover parts of a walkthrough with b-roll, or swap the webcam for a sharper phone or camera take filmed at the same time | Weekly |
+| U12 | Ask a coding agent to tighten, zoom, caption and export a recording, then review its edits in the editor | Weekly |
+| U13 | Send a link to a client or teammate: chapters, captions, fast playback, invited people only or a password when needed, comments back | Several per week |
 
 ## 4. Experience principles
 
@@ -177,6 +184,7 @@ After the drag, toolbars appear **attached to the selection**: a vertical tools 
 | REC-13 | Option to hide desktop icons and to hide the cursor. | Should | M4 ✅ |
 | REC-14 | **GIF recording** mode (direct to GIF, size/fps limits). | Should | M4 ✅ |
 | REC-15 | Do-not-disturb hint: remind the user to enable Focus before recording (macOS doesn't allow toggling it programmatically). | Could | M4 ✅ |
+| REC-16 | **Activity log:** each recording saves, beside its clicks, the pointer's path, where each click landed (an app's content, the menu bar, the Dock, a window's title bar) and whether it switched apps, when typing happened (times only, never which keys; needs Accessibility, as REC-12 does), scrolls, drags, and switches of the front app. It feeds smart zoom (§5.13) and agents (§5.15), and stays on the Mac. | Must | M9 |
 
 ### 5.9 Video editor
 
@@ -284,6 +292,92 @@ Everything else works without one.
 | AI-6 | Model answers are **checked** before they become suggestions: schema, word ranges, and a cap on how much may be removed. If any check fails, the rules' suggestions stand and a notice says why. | Must | M8 ✅ |
 | AI-7 | **Evaluation harness:** `make eval` scores providers and prompts against the maintainer's labeled sample recordings (§11). It's a developer tool, not part of the app. | Must | M8 ✅ |
 | AI-8 | **Providers are managed, models are picked where they're used:** Settings ▸ AI lists the added providers, one card each (key or server, Remove, Test connection), with **Add Provider** to add another; one key per vendor covers its language models and its transcription. Settings sets the default model, reasoning effort and transcription; each editor's Auto-Edit pane can pick others for that recording, and changes in Settings reach open editors at once. Model lists show the **input and output price** per 1M tokens (per hour for transcription) and an estimate per 15-minute recording; with OpenRouter, a searchable list of every model that can answer in auto-edit's format, at live prices, besides a curated selection. | Must | M8 ✅ |
+| AI-9 | Chapters, title and summary (CH-1, CH-2) use the same providers and the same rule: only transcript text is sent, and only when the user (or an agent, AG-4) starts it. | Must | M12 |
+
+### 5.13 Smart zoom
+
+Auto-zoom (VE-5) turns every cluster of clicks into a zoom, including clicks that don't matter (the Dock, a title bar, a click that only brings a window forward), and the zoomed view never moves. Smart zoom zooms where the viewer needs to look, keeps one zoom across a stretch of work, and follows the pointer inside it. It reads the activity log (REC-16). The design is ADR-48 and ADR-49.
+
+| ID | Requirement | Priority | Milestone |
+|---|---|---|---|
+| ZM-1 | **Zoom on focused work:** suggestions start from a click that changes something near it on screen, a run of clicks in one area, typing, or a drag. Ignored: clicks on the menu bar, the Dock or a title bar; clicks that only switch apps or bring a window forward; a click followed at once by the pointer leaving the area; scrolling through a long page. | Must | M9 |
+| ZM-2 | **One zoom per stretch of work:** moments less than about 3 s apart that fit within about twice the zoomed view become one zoom that pans between them, instead of zooming out and back in. No suggested zoom is shorter than 1.5 s; zooms less than 1 s apart merge. | Must | M9 |
+| ZM-3 | **Follow the pointer:** an **Auto** zoom follows the pointer smoothly. The view moves only when the pointer nears its edge, eases into place, and never shows past the frame's edge. While typing it holds still on the place being typed in. A **Manual** zoom keeps a fixed area (today's zooms). Each zoom can switch between the two. | Must | M9 |
+| ZM-4 | **Timing:** a zoom starts about 0.5 s before the action, settles in about 0.4 s, and eases out about 0.6 s, with gentle starts and stops. Per zoom: **Instant** (no animation). For the project: animation speed (Calm, Standard, Quick) and whether a zoom is already full at its start. | Must | M9 |
+| ZM-5 | **Zoom lane:** besides today's handles and ⌫, split a zoom at the playhead, duplicate it, turn it off without deleting it, apply its level to every zoom, and remove all automatic zooms. Re-running auto zoom replaces only automatic zooms the user hasn't changed. | Must | M9 |
+| ZM-6 | **Sensitivity and level:** one control for how readily zooms are suggested (Fewer, Balanced, More) and the default zoom level (2×). | Should | M9 |
+| ZM-7 | **Older recordings** (clicks only) keep working: their clicks are filtered by whether the screen changed near the click, using auto-edit's screen-activity analysis. | Must | M9 |
+| ZM-8 | **Measured on real recordings:** `make eval-zoom` scores the suggester against recordings labeled with where a zoom was wanted and where it wasn't, like the auto-edit evaluation (§11). | Should | M9 |
+| ZM-9 | **Drawn cursor:** record without the system cursor and draw it from the saved path, so it can be smoothed, steadied, enlarged, hidden when idle, and given click effects. | Could | later |
+| ZM-10 | Motion blur during zoom transitions. | Could | later |
+
+### 5.14 Imported media
+
+Pictures, GIFs and videos placed over the recording: b-roll, or a sharper camera filmed alongside it. A clip **covers** part of the picture for a time range. The recording and its sound keep playing underneath, and the video's length doesn't change. The design is ADR-50 and ADR-51.
+
+| ID | Requirement | Priority | Milestone |
+|---|---|---|---|
+| MD-1 | **Import:** drag files onto the editor or the timeline, or choose **Import Media…** (⌘I). Videos (MOV, MP4; H.264, HEVC, ProRes), pictures (PNG, JPEG, HEIC) and animated GIFs. Files are copied into the app's storage, so moving or deleting the original doesn't break the project. The Media pane lists what's imported, with duration and size. | Must | M10 |
+| MD-2 | **Clips on a Media lane:** place an item at the playhead or drop it on the lane; move it, drag either edge to trim it, slip it (choose which part of the clip plays), split and delete it, like the other lanes. Clips sit on the recording's time, as zooms do, so cuts and speed changes keep them on the same footage. Pictures last 4 s by default. Clips of the same kind never overlap. | Must | M10 |
+| MD-3 | **What a clip covers**, per clip: **Screen** (in place of the screen recording, inside its padding, corners and shadow), **Full Frame** (the whole video, background included) or **Camera** (in place of the webcam, keeping the camera's shape, position, layouts and background effect). Fit or Fill. Screen and Full Frame clips can crossfade in and out (0–1 s). | Must | M10 |
+| MD-4 | **A better camera:** a video from a phone or camera becomes the camera for the whole recording, only where the camera fills the frame (Camera Only, CAM-6), or for chosen ranges; the webcam stays everywhere else. A recording made without a webcam can use an imported camera too. | Must | M10 |
+| MD-5 | **Sync by sound:** for a clip filmed at the same time, **Sync to Recording** lines it up by matching its sound with the microphone track, to within a frame, and says how sure it is; long clips are also corrected for clock drift. A take filmed separately, or one that doesn't match, is placed by hand; ⌥← / ⌥→ nudges it by a frame. | Must | M10 |
+| MD-6 | **Clip sound:** muted by default (the microphone continues). Per clip, its sound can replace the microphone for its range (a better microphone on the camera). | Should | M10 |
+| MD-7 | Clips show in the preview and in MP4 and GIF exports. The transcript and captions keep following the recording's microphone. | Must | M10 |
+| MD-8 | Pictures can push in slowly while they show. | Could | M10 |
+
+### 5.15 Agent tools
+
+Coding agents, Claude Code first, prepare a video with Pankapture's own tools through a local MCP server that ships inside the app. The agent works in the open editor: you watch each change happen and can undo it. The protocol and the tool catalog are in [AGENT-TOOLS.md](AGENT-TOOLS.md); the decision is ADR-52.
+
+| ID | Requirement | Priority | Milestone |
+|---|---|---|---|
+| AG-1 | **Local MCP server:** `pankapture-mcp`, inside the app bundle, speaks MCP over stdio. It reaches the running app through a local socket only the same user can open, and opens the app if it isn't running. Nothing listens on the network. | Must | M11 |
+| AG-2 | **Set up in one click:** Settings ▸ Agents turns agent tools on (off by default) and adds Pankapture to Claude Code; it also shows the configuration for other MCP clients. A Claude Code plugin in the repo adds a skill with editing recipes. | Must | M11 |
+| AG-3 | **See and read the video:** find recordings (by name, date, tag or transcript text); a recording's details and full edit state; the transcript with word times (transcribing it if needed); the activity log (REC-16); a frame at any time (the edited output, the screen or the camera); a contact sheet of frames. | Must | M11 |
+| AG-4 | **Edit with the app's tools:** trim; cut by time or by transcript words; restore; split; speed; zooms (add, change, remove, auto zoom); camera layer, layouts and background; video background; volumes; voice cleanup; auto-edit (run it, accept or reject suggestions); captions; imported media (import, place, sync); chapters, title and summary. Times are the edited video's times, as the editor shows them. | Must | M11 |
+| AG-5 | **Live and undoable:** each tool call is one undo step in the recording's editor, named after the change ("Undo Agent: Add Zoom"). A call for a recording whose editor isn't open opens it without taking focus. The editor shows when an agent is working, with a **Stop** button that refuses its further calls. | Must | M11 |
+| AG-6 | **Save and export freely, ask before sharing:** agents can save the project and export MP4 or GIF, with progress. Uploading, or changing who can watch a shared video, shows a confirmation in the app that says what will be shared and with whom; the tool waits for the answer. | Must | M11 |
+| AG-7 | **Errors an agent can act on:** every call is checked before anything changes, and a refusal says why in plain words ("312 s is past the end of the video, 4:58"). | Must | M11 |
+| AG-8 | **Feedback loop:** agents can read a shared video's comments (WEB-6) and act on them. | Should | M12 |
+
+### 5.16 Chapters and sharing (in the app)
+
+Chapters, title, summary, cover and captions are made on the Mac, from the transcript and the configured provider (§5.12), saved in the project, and uploaded with the video. The site never processes video or calls an AI provider. The design is in [SHARING.md](SHARING.md).
+
+| ID | Requirement | Priority | Milestone |
+|---|---|---|---|
+| CH-1 | **Chapters:** suggested from the transcript by the configured provider, each with a title and a one-line description. Without a provider, section-break pauses (AE-2) suggest where chapters start and the titles are left to the user. A Chapters pane edits them (rename, move the start, add at the playhead, delete); they show as marks on the timeline and follow cuts. | Must | M12 |
+| CH-2 | **Title and summary,** suggested the same way and editable. | Must | M12 |
+| CH-3 | Exported MP4s carry the chapters, and a WebVTT chapters file can be saved next to the export. | Should | M12 |
+| CH-4 | **Cover:** a frame (suggested: one where the camera fills the frame, otherwise one from the first chapter; or the playhead's) with the title, date and duration set over it, from a template. | Must | M12 |
+| SH-1 | **Connect your site:** Settings ▸ Sharing takes the site's address and the owner's email and password. The app keeps only a revocable device token, in the Keychain. Disconnect revokes it. | Must | M12 |
+| SH-2 | **Share Online** from the editor, the thumbnail, history and the agent tools: the app makes every version up to the recording's resolution (2160p, 1440p, 1080p, 720p, 480p; H.264, hardware encoded), captions from the corrected transcript, chapters, the cover, scrub previews, the title and summary, and a 1080p MP4 for downloads, then uploads 1080p first so the link works as soon as possible. | Must | M12 |
+| SH-3 | **Link at once:** the link is copied as soon as sharing starts, and the page says the video is processing until its first version is up. Progress shows in the editor, the thumbnail and the menu bar. Uploads resume after a dropped connection or a quit. | Must | M12 |
+| SH-4 | **Who can watch**, per video, in the app and on the site: **Anyone with the link** or **Invited people only**, plus an optional **password** and **expiry date**, and **Allow download** and **Allow comments** switches. Invited people each get a personal link the owner sends them (there's no email, §9). Defaults are set in Settings ▸ Sharing. | Must | M12 |
+| SH-5 | **Update in place:** sharing a recording again after more edits replaces the video at the same link. Title, chapters and comments stay; comments made on an earlier version say so. | Should | M12 |
+| SH-6 | **In history:** shared recordings are marked and offer Copy Link, Open on Site and Stop Sharing (which deletes the video from the site, after a confirmation). Deleting a recording on the Mac never deletes it online. | Must | M12 |
+| SH-7 | **New comments** show as Mac notifications while the site is connected (the app checks every 15 minutes), opening the recording with the comment's moment selected. | Should | M12 |
+| SH-8 | **Small uploads:** bitrates tuned for screen content, sparse keyframes aligned to the segments (the ADR-30 approach), and the original never uploaded. | Must | M12 |
+
+### 5.17 Sharing site
+
+A small web app the owner deploys to their own Cloudflare account, in `web/` of this repository. Only the owner has an account. The design is in [SHARING.md](SHARING.md); the decisions are ADR-54 and ADR-55.
+
+| ID | Requirement | Priority | Milestone |
+|---|---|---|---|
+| WEB-1 | **Owner only:** email and password sign-in; sign-up is closed. A setup command creates the owner account and resets its password. | Must | M12 |
+| WEB-2 | **Videos page:** the owner's videos with cover, title, date, duration and who can watch; search; edit the title, summary, chapters and access; add invited people and copy their links; replace the cover; delete; drop the 4K version to save space. | Must | M12 |
+| WEB-3 | **Watch page:** before playing, the cover with the title, date and duration. Beside the player, the summary and a switch between **Chapters** (with descriptions; the current one highlighted) and **Transcript** (follows playback; click a line to jump there), plus a **Comments** tab. Phones get a stacked layout. Light and dark follow the viewer's system. | Must | M12 |
+| WEB-4 | **Player:** Auto quality plus each version; speed 0.8–2× with **1.2× by default**; skip ±5 s; captions on or off (C); chapters as segments of the scrubber, named on hover; previews while scrubbing; fullscreen, picture in picture and a wide mode; keyboard shortcuts (space or K, J and L, ← and →, F, M, C, < and >). Every control is labeled for screen readers. | Must | M12 |
+| WEB-5 | **Access:** with **Invited people only**, a viewer needs their personal link; a password-protected video asks for its password; an expired link says so. Access lasts for the browser session, per video. The owner can always watch. | Must | M12 |
+| WEB-6 | **Comments:** pinned to a moment (click the time to jump there), with replies. Anyone who can watch a video that allows comments can comment under a name (invited people under theirs); the owner can delete any comment. Comments show as marks on the scrubber. Rate-limited per viewer. | Must | M12 |
+| WEB-7 | **Download** button when the video allows it (the 1080p MP4). | Must | M12 |
+| WEB-8 | **Link previews:** cover, title and summary for chat apps and social cards, only for videos anyone with the link can watch. | Should | M12 |
+| WEB-9 | **Private by design:** video files have no public address. They're served only with a short-lived signed cookie, issued after the access check. No analytics, trackers or third-party scripts, and no view counts. | Must | M12 |
+| WEB-10 | Captions highlight the word being spoken. | Could | later |
+| WEB-11 | Embed code for other sites. | Could | later |
+| WEB-12 | Email: codes for invited viewers instead of personal links, comment alerts, password reset. Needs a domain the owner controls. | Could | later |
 
 ## 6. Non-functional requirements
 
@@ -306,6 +400,12 @@ Everything else works without one.
 | Auto-edit analysis of a 15 min recording, excluding the AI provider's response time | ≤ 15 s |
 | Noise removal + normalization of a 15 min microphone track | ≤ 45 s |
 | Preview with a camera background effect | 30 fps, no dropped frames |
+| Smart zoom suggestions for a 15 min recording (ZM-1) | ≤ 1 s |
+| Preview with an imported video clip over the screen or camera (MD-3) | 30 fps, no dropped frames |
+| Sync by sound of a 20 min clip (MD-5) | ≤ 10 s |
+| Agent edit → change visible in the open editor (AG-5) | ≤ 200 ms |
+| Share Online, every version of a 10 min 1080p60 recording encoded (SH-2) | ≤ the recording's length (to verify first, SHARING §9) |
+| Watch page → first frame playing (WEB-4) | ≤ 2 s on a 25 Mbps connection |
 
 ### 6.2 Reliability
 - Recordings are written incrementally (fragmented) so a crash loses at most ~2 s.
@@ -316,8 +416,11 @@ Everything else works without one.
 - No telemetry or crash uploads. Network requests are limited to:
   - the update check (UP-1): an anonymous request for the latest GitHub release (once a day, can be turned off), plus the download when you install it;
   - requests to an AI provider, only when the user configured one and starts an action that uses it (§5.12). These carry transcript text, or microphone audio for cloud transcription (AI-5);
-  - once a cloud AI provider is added, OpenRouter's public model list, for prices (AI-8): at most once a day, with no key and nothing about the user.
-- AI provider keys are stored in the Keychain.
+  - once a cloud AI provider is added, OpenRouter's public model list, for prices (AI-8): at most once a day, with no key and nothing about the user;
+  - the user's own sharing site, only once they connect it (SH-1): uploads they start, changes to their videos' details and access, and a check for new comments every 15 minutes (SH-7).
+- AI provider keys and the sharing site's device token are stored in the Keychain.
+- Agent tools (§5.15) are off until turned on, and listen on no network port: the MCP server reaches the app through a local socket only the same user can open. Frames and transcripts an agent reads go to that agent's model provider; Settings ▸ Agents says so.
+- The activity log (REC-16) records when typing happened, never which keys.
 - Pankapture's own windows are excluded from every capture.
 - OCR, transcription and all media processing run on device, except optional cloud transcription (AI-5).
 
@@ -360,6 +463,9 @@ v1 is done when, for two consecutive weeks, it has fully replaced the three exis
 6. App icon and visual identity: any brand direction?
 7. Default AI provider preset: decided by the evaluation (§11).
 8. Default pause lengths for each pacing preset (AE-3): tuned on the evaluation recordings.
+9. Drawn cursor (ZM-9): worth recording without the system cursor? Decide after M9's evaluation.
+10. Encoding every version on the slowest Mac (SHARING §9): if it's slower than the recording's length, start with 1080p and 720p only.
+11. Email (WEB-12): there's no domain yet, so invited people get personal links and there are no email alerts. Revisit if a domain is bought.
 
 ## 10. Appendix: reference
 
