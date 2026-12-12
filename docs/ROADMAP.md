@@ -227,7 +227,7 @@ Chapters and covers made on the Mac, an HLS upload, and an owner-only site on Cl
 **Before M12:** benchmark encoding every version on the M4 Pro (SHARING §9); create the Cloudflare and Neon accounts.
 
 1. **In the app**
-   - [ ] Chapters, title and summary (CH-1, CH-2, AI-9); chapters in MP4s (CH-3); cover template (CH-4)
+   - [x] Chapters, title and summary (CH-1, CH-2, AI-9); chapters in MP4s (CH-3); cover template (CH-4)
    - [ ] Every version in one pass, scrub previews, captions, the download MP4 (SH-2, SH-8)
    - [ ] Connect a site and keep a device token (SH-1); an upload queue that resumes (SH-3); access settings (SH-4); update in place (SH-5)
    - [ ] History badges and actions (SH-6); comment notifications (SH-7); upload and comments in the agent tools (AG-6, AG-8)

@@ -91,6 +91,10 @@ extension VideoEditorModel {
         case "review_suggestions": return try agentReviewSuggestions(tool, a)
         case "correct_transcript": return try agentCorrectTranscript(tool, a)
         case "set_captions": return try agentSetCaptions(tool, a)
+        case "generate_chapters": return try await agentGenerateChapters(tool, progress: progress)
+        case "set_chapters": return try agentSetChapters(tool, a)
+        case "set_metadata": return try agentSetMetadata(tool, a)
+        case "set_cover": return try await agentSetCover(tool, a)
         // Media
         case "import_media": return try await agentImportMedia(tool, a)
         case "place_clip": return try agentPlaceClip(tool, a)

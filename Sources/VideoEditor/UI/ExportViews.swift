@@ -65,6 +65,14 @@ struct ExportSheet: View {
                             }
                         }
                     }
+                    if !model.project.chapters.isEmpty {
+                        Section {
+                            Toggle(isOn: settings.savesChaptersFile) {
+                                Text("Save Chapters File")
+                                Text("The video carries its chapters either way. This also saves them as a WebVTT file beside it, for sites and players that read one.")
+                            }
+                        }
+                    }
                 }
 
                 Section {

@@ -115,10 +115,10 @@ Claude Code ──stdio (MCP, JSON-RPC 2.0)──▶ pankapture-mcp ──Unix s
 | `review_suggestions` | `ids` or `kinds`, `action` (`accept`, `reject`) | AE-7 |
 | `correct_transcript` | `word_ids`, `text` | CAP-2 |
 | `set_captions` | `enabled`, `style?`, `language?` | CAP-1, CAP-3 |
-| `generate_chapters` | | Uses the configured provider; returns chapters (CH-1) |
-| `set_chapters` | `chapters` (`[{ start, title, description? }]`) | Replaces the list |
+| `generate_chapters` | | Transcribes first if needed; the smart-editing provider (or section breaks) suggests chapters, a title and a summary; returns them (CH-1, CH-2) |
+| `set_chapters` | `chapters` (`[{ start, title, description? }]`) | Replaces the list; the first starts at 0; starts less than 1 s apart are refused |
 | `set_metadata` | `title?`, `summary?` | CH-2 |
-| `set_cover` | `time?`, `title?` | CH-4 |
+| `set_cover` | `time?`, `title?` | Returns the cover as a JPEG (CH-4) |
 
 ### Imported media
 

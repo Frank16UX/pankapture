@@ -55,7 +55,8 @@ public enum VideoExporter {
         let bitrate = ExportEstimator.videoBitrate(renderSize: edit.plan.renderSize, fps: fps, bitsPerPixel: encoding.bitsPerPixel)
 
         try? FileManager.default.removeItem(at: url)
-        let job = try MP4WriterJob(edit: edit, url: url, fps: fps, bitrate: bitrate, encoding: encoding) {
+        let job = try MP4WriterJob(edit: edit, url: url, fps: fps, bitrate: bitrate, encoding: encoding,
+                                   chapters: project.placedChapters()) {
             progress(voiceShare + (1 - voiceShare) * $0)
         }
         Log.editor.info("MP4 export started: \(Int(edit.plan.renderSize.width))×\(Int(edit.plan.renderSize.height)) @ \(fps) fps, \(Int(bitrate / 1000)) kbps\(settings.optimizeForSharing ? ", optimized for sharing" : "")")
@@ -87,7 +88,7 @@ public enum VideoExporter {
 /// the mutable state is confined to one serial queue.
 final class MP4WriterJob: @unchecked Sendable {
     private struct Pass {
-        let output: AVAssetReaderOutput
+        let next: () -> CMSampleBuffer?
         let input: AVAssetWriterInput
         let isVideo: Bool
         var isDone = false
@@ -109,6 +110,7 @@ final class MP4WriterJob: @unchecked Sendable {
         fps: Int,
         bitrate: Double,
         encoding: MP4Encoding,
+        chapters: [PlacedChapter] = [],
         progress: @escaping @Sendable (Double) -> Void
     ) throws {
         self.duration = max(edit.duration, 0.001)
@@ -149,7 +151,7 @@ final class MP4WriterJob: @unchecked Sendable {
         }
         reader.add(videoOutput)
         writer.add(videoInput)
-        passes = [Pass(output: videoOutput, input: videoInput, isVideo: true)]
+        passes = [Pass(next: { videoOutput.copyNextSampleBuffer() }, input: videoInput, isVideo: true)]
 
         // Audio: every included track mixed down to one stereo AAC track (REC-4).
         let audioTracks = edit.composition.tracks(withMediaType: .audio)
@@ -176,7 +178,24 @@ final class MP4WriterJob: @unchecked Sendable {
             if reader.canAdd(audioOutput), writer.canAdd(audioInput) {
                 reader.add(audioOutput)
                 writer.add(audioInput)
-                passes.append(Pass(output: audioOutput, input: audioInput, isVideo: false))
+                passes.append(Pass(next: { audioOutput.copyNextSampleBuffer() }, input: audioInput, isVideo: false))
+            }
+        }
+
+        // Chapters (CH-3): a disabled text track the video names as its
+        // chapter list, which players show as the video's chapters.
+        if !chapters.isEmpty, let format = ChapterTrack.formatDescription() {
+            let textInput = AVAssetWriterInput(mediaType: .text, outputSettings: nil, sourceFormatHint: format)
+            textInput.marksOutputTrackAsEnabled = false
+            textInput.expectsMediaDataInRealTime = false
+            let association = AVAssetTrack.AssociationType.chapterList.rawValue
+            if writer.canAdd(textInput), videoInput.canAddTrackAssociation(withTrackOf: textInput, type: association) {
+                writer.add(textInput)
+                videoInput.addTrackAssociation(withTrackOf: textInput, type: association)
+                var samples = chapters.compactMap { ChapterTrack.sample($0, format: format) }[...]
+                passes.append(Pass(next: { samples.popFirst() }, input: textInput, isVideo: false))
+            } else {
+                Log.editor.error("The MP4 writer refused a chapter track; exporting without chapters.")
             }
         }
     }
@@ -212,7 +231,7 @@ final class MP4WriterJob: @unchecked Sendable {
         let pass = passes[index]
         while pass.input.isReadyForMoreMediaData {
             if isCancelled { return }
-            guard let sample = pass.output.copyNextSampleBuffer() else {
+            guard let sample = pass.next() else {
                 finishPass(index)
                 return
             }
@@ -268,6 +287,60 @@ final class MP4WriterJob: @unchecked Sendable {
         guard let continuation else { return }
         self.continuation = nil
         continuation.resume(with: result)
+    }
+}
+
+/// QuickTime-style chapter samples: 3GPP timed text, one sample per
+/// chapter holding its title (a 16-bit length, then UTF-8).
+enum ChapterTrack {
+    static func formatDescription() -> CMFormatDescription? {
+        let black: [String: Any] = [
+            kCMTextFormatDescriptionColor_Red as String: 0, kCMTextFormatDescriptionColor_Green as String: 0,
+            kCMTextFormatDescriptionColor_Blue as String: 0, kCMTextFormatDescriptionColor_Alpha as String: 255,
+        ]
+        let extensions: [String: Any] = [
+            kCMTextFormatDescriptionExtension_DisplayFlags as String: 0,
+            kCMTextFormatDescriptionExtension_BackgroundColor as String: black,
+            kCMTextFormatDescriptionExtension_DefaultTextBox as String: [
+                kCMTextFormatDescriptionRect_Top as String: 0, kCMTextFormatDescriptionRect_Left as String: 0,
+                kCMTextFormatDescriptionRect_Bottom as String: 0, kCMTextFormatDescriptionRect_Right as String: 0,
+            ],
+            kCMTextFormatDescriptionExtension_DefaultStyle as String: [
+                kCMTextFormatDescriptionStyle_StartChar as String: 0, kCMTextFormatDescriptionStyle_EndChar as String: 0,
+                kCMTextFormatDescriptionStyle_Font as String: 1, kCMTextFormatDescriptionStyle_FontFace as String: 0,
+                kCMTextFormatDescriptionStyle_FontSize as String: 12, kCMTextFormatDescriptionStyle_ForegroundColor as String: black,
+            ],
+            kCMTextFormatDescriptionExtension_HorizontalJustification as String: 0,
+            kCMTextFormatDescriptionExtension_VerticalJustification as String: 0,
+            kCMTextFormatDescriptionExtension_FontTable as String: ["1": "Sans-Serif"],
+        ]
+        var format: CMFormatDescription?
+        let status = CMFormatDescriptionCreate(allocator: kCFAllocatorDefault, mediaType: kCMMediaType_Text,
+                                               mediaSubType: kCMTextFormatType_3GText,
+                                               extensions: extensions as CFDictionary, formatDescriptionOut: &format)
+        return status == noErr ? format : nil
+    }
+
+    static func sample(_ chapter: PlacedChapter, format: CMFormatDescription) -> CMSampleBuffer? {
+        let text = Array(chapter.title.utf8.prefix(1024))
+        var bytes = [UInt8(text.count >> 8), UInt8(text.count & 0xFF)] + text
+        var block: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: bytes.count,
+                                                 blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
+                                                 dataLength: bytes.count, flags: 0, blockBufferOut: &block) == noErr,
+              let block,
+              CMBlockBufferReplaceDataBytes(with: &bytes, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes.count) == noErr
+        else { return nil }
+        var timing = CMSampleTimingInfo(duration: CMTime(seconds: chapter.end - chapter.start, preferredTimescale: 600),
+                                        presentationTimeStamp: CMTime(seconds: chapter.start, preferredTimescale: 600),
+                                        decodeTimeStamp: .invalid)
+        var size = bytes.count
+        var sample: CMSampleBuffer?
+        guard CMSampleBufferCreate(allocator: kCFAllocatorDefault, dataBuffer: block, dataReady: true, makeDataReadyCallback: nil,
+                                   refcon: nil, formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 1,
+                                   sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size,
+                                   sampleBufferOut: &sample) == noErr else { return nil }
+        return sample
     }
 }
 

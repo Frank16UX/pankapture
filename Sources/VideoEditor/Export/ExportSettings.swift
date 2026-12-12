@@ -190,6 +190,8 @@ public struct ExportSettings: Codable, Hashable, Sendable {
     /// rate picks.
     public var optimizeForSharing: Bool
     public var gif: GIFOptions
+    /// Saves the chapters as WebVTT beside an MP4 export (PRD CH-3).
+    public var savesChaptersFile: Bool
 
     /// Sharing exports' shorter-side ceiling: text stays legible and the
     /// file stays small.
@@ -205,7 +207,8 @@ public struct ExportSettings: Codable, Hashable, Sendable {
         quality: ExportQuality = .high,
         frameRate: ExportFrameRate = .original,
         optimizeForSharing: Bool = false,
-        gif: GIFOptions = GIFOptions()
+        gif: GIFOptions = GIFOptions(),
+        savesChaptersFile: Bool = false
     ) {
         self.format = format
         self.sizeMode = sizeMode
@@ -215,6 +218,7 @@ public struct ExportSettings: Codable, Hashable, Sendable {
         self.frameRate = frameRate
         self.optimizeForSharing = optimizeForSharing
         self.gif = gif
+        self.savesChaptersFile = savesChaptersFile
     }
 
     /// Settings saved before a field existed decode with its default.
@@ -229,6 +233,7 @@ public struct ExportSettings: Codable, Hashable, Sendable {
         frameRate = try container.decodeIfPresent(ExportFrameRate.self, forKey: .frameRate) ?? defaults.frameRate
         optimizeForSharing = try container.decodeIfPresent(Bool.self, forKey: .optimizeForSharing) ?? defaults.optimizeForSharing
         gif = try container.decodeIfPresent(GIFOptions.self, forKey: .gif) ?? defaults.gif
+        savesChaptersFile = try container.decodeIfPresent(Bool.self, forKey: .savesChaptersFile) ?? defaults.savesChaptersFile
     }
 
     // MARK: MP4 output

@@ -8,7 +8,7 @@ import SwiftUI
 /// edit is scanned and applied on its own; a rail on the trailing edge
 /// switches them.
 enum InspectorSection: String, CaseIterable, Identifiable {
-    case autoEdit, transcript, captions, background, zoom, speed, camera, audio, cuts, media
+    case autoEdit, transcript, captions, chapters, background, zoom, speed, camera, audio, cuts, media
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum InspectorSection: String, CaseIterable, Identifiable {
         case .autoEdit: "Auto-Edit"
         case .transcript: "Transcript"
         case .captions: "Captions"
+        case .chapters: "Chapters"
         case .background: "Background"
         case .zoom: "Zoom"
         case .speed: "Speed"
@@ -32,6 +33,7 @@ enum InspectorSection: String, CaseIterable, Identifiable {
         case .autoEdit: "wand.and.sparkles"
         case .transcript: "text.quote"
         case .captions: "captions.bubble"
+        case .chapters: "list.bullet.rectangle"
         case .background: "square.on.square"
         case .zoom: "plus.magnifyingglass"
         case .speed: "gauge.with.dots.needle.67percent"
@@ -67,6 +69,7 @@ extension VideoEditorModel {
         case .transcript: false
         case .camera: !project.cameraLayouts.isEmpty || project.camera?.background.isActive == true
         case .captions: project.captions?.isEnabled == true
+        case .chapters: !project.chapters.isEmpty || project.metadata?.isEmpty == false
         case .background: project.background.hasFill
         case .zoom: !project.zooms.isEmpty
         case .speed: !project.speedSegments.isEmpty
@@ -135,6 +138,7 @@ struct InspectorView: View {
             }
         case .transcript: TranscriptPanel(model: model)
         case .captions: form { CaptionsSection(model: model) }
+        case .chapters: form { ChaptersSection(model: model) }
         case .background: form { BackgroundSection(model: model) }
         case .zoom: form { ZoomSection(model: model) }
         case .speed: form { SpeedSection(model: model) }

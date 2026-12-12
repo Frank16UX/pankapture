@@ -141,6 +141,15 @@ final class VideoEditorModel {
     /// Words being corrected in the transcript's popover (CAP-2).
     var wordsBeingCorrected: ClosedRange<Int>?
 
+    // MARK: Chapters (PRD CH-1, CH-2; actions in VideoEditorModel+Chapters.swift)
+
+    /// Suggesting chapters, title and summary.
+    var chapterState: AutoEditState = .idle
+    /// What the suggestion's checks dropped, or why the provider wasn't used.
+    var chapterNotice: String?
+    /// The chapter selected in the pane or on the timeline.
+    var selectedChapterID: UUID?
+
     // MARK: Panels (VE-16, VE-17)
 
     /// The one inspector pane on screen. Selecting something on the
@@ -167,6 +176,7 @@ final class VideoEditorModel {
     /// Each analysis run gets a generation; a cancelled run that is still
     /// winding down must not touch the state of a newer one.
     @ObservationIgnored var autoEditGeneration = 0
+    @ObservationIgnored var chapterTask: Task<Void, Never>?
 
     @ObservationIgnored var onExportFinished: ((VideoExportResult) -> Void)?
     /// Called when `hasUnsavedChanges` flips (the window's edited dot).
@@ -734,6 +744,8 @@ final class VideoEditorModel {
             removeCut(cut)
         } else if selection != nil {
             cutSelection()
+        } else if let id = selectedChapterID {
+            deleteChapter(id)
         }
     }
 
@@ -746,6 +758,7 @@ final class VideoEditorModel {
         selectedClipID = nil
         selectedAutoItem = nil
         transcriptSelection = nil
+        selectedChapterID = nil
     }
 
     // MARK: Playback
@@ -1151,7 +1164,10 @@ final class VideoEditorModel {
                     try? FileManager.default.removeItem(at: result.url)
                     return
                 }
-                if settings.format == .mp4 { Self.writeCaptionsFile(for: project, nextTo: result.url) }
+                if settings.format == .mp4 {
+                    Self.writeCaptionsFile(for: project, nextTo: result.url)
+                    if settings.savesChaptersFile { Self.writeChaptersFile(for: project, nextTo: result.url) }
+                }
                 self.exportState = .finished(result)
                 self.onExportFinished?(result)
             } catch {
@@ -1181,6 +1197,18 @@ final class VideoEditorModel {
             try text.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             Log.editor.error("Couldn't save the captions file: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Saves the chapters as `<name>.chapters.vtt` beside an MP4 export (CH-3).
+    nonisolated static func writeChaptersFile(for project: VideoEditProject, nextTo video: URL) {
+        let chapters = project.placedChapters()
+        guard !chapters.isEmpty else { return }
+        let url = video.deletingPathExtension().appendingPathExtension("chapters.vtt")
+        do {
+            try ChapterFiles.webVTT(chapters).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            Log.editor.error("Couldn't save the chapters file: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -1221,6 +1249,7 @@ final class VideoEditorModel {
         syncTask?.cancel()
         exportTask?.cancel()
         autoEditTask?.cancel()
+        chapterTask?.cancel()
         voiceTask?.cancel()
         waveformTasks.values.forEach { $0.cancel() }
         analysisTasks.forEach { $0.cancel() }

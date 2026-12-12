@@ -332,6 +332,7 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "k": model.pause()
             case "l": model.playFaster()
             case "z": model.addZoomAtPlayhead()
+            case "m": model.addChapterAtPlayhead()
             case "s": model.splitAtPlayhead()
             case "[": model.setSelectedEdgeToPlayhead(start: true)
             case "]": model.setSelectedEdgeToPlayhead(start: false)

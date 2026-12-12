@@ -355,6 +355,33 @@ public enum AgentToolCatalog {
                       ("position", Schema.choice(["bottom", "top"], "Where they show.")),
                       ("size", Schema.choice(["small", "medium", "large"], "Text size.")),
                   ], required: ["id", "enabled"])),
+        AgentTool(name: "generate_chapters", title: "Generate Chapters",
+                  description: "Suggests chapters, a title and a summary from the transcript (transcribing it first if needed) and replaces the chapters. Uses the provider set for smart editing, which gets only the transcript's text; without one, section breaks suggest untitled chapters.",
+                  kind: .edit, inputSchema: Schema.object([("id", Schema.id)], required: ["id"])),
+        AgentTool(name: "set_chapters", title: "Set Chapters",
+                  description: "Replaces the chapters. The first one always starts at 0; an empty list removes them all. Exports and shared videos show them.",
+                  kind: .edit, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("chapters", Schema.array(Schema.object([
+                          ("start", Schema.number("Seconds on the edited timeline.", minimum: 0)),
+                          ("title", Schema.string("A short title, 2 to 6 words.")),
+                          ("description", Schema.string("One line about what happens in it.")),
+                      ], required: ["start", "title"]), "The chapters, in any order.")),
+                  ], required: ["id", "chapters"])),
+        AgentTool(name: "set_metadata", title: "Set Title and Summary",
+                  description: "The video's title and summary, shown on its cover and its shared page.",
+                  kind: .edit, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("title", Schema.string("At most 90 characters.")),
+                      ("summary", Schema.string("One to three sentences.")),
+                  ], required: ["id"])),
+        AgentTool(name: "set_cover", title: "Set Cover",
+                  description: "The cover: a frame of the edited video under the title, date and duration, used as the shared video's poster and link preview. Without arguments, returns the current cover as a picture.",
+                  kind: .edit, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("time", Schema.number("The frame to use, in edited seconds.", minimum: 0)),
+                      ("title", Schema.string("The video's title, which the cover shows.")),
+                  ], required: ["id"])),
     ]
 
     // MARK: Imported media

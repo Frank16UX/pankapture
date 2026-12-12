@@ -68,6 +68,8 @@ extension VideoEditorModel {
                 "suggestions": .number(Double((project.autoEdit?.pauses.count ?? 0) + (project.autoEdit?.removals.count ?? 0))),
                 "captions": .bool(project.captions?.isEnabled == true),
             ])
+            .setting("chapters", to: chaptersJSON())
+            .setting("metadata", to: metadataJSON())
             .setting("unsaved_changes", to: .bool(hasUnsavedChanges))
         return AgentToolResult("\(name): \(facts.joined(separator: ", ")).", structured: structured)
     }
@@ -100,6 +102,8 @@ extension VideoEditorModel {
             "captions": project.captions.map(captionsJSON) ?? .null,
             "media": .array(project.media.map(mediaJSON)),
             "clips": .array(project.clips.map(clipJSON)),
+            "chapters": chaptersJSON(),
+            "metadata": metadataJSON(),
             "undo": undoActionName.map(JSONValue.string) ?? (canUndo ? "an edit" : .null),
             "redo": redoActionName.map(JSONValue.string) ?? (canRedo ? "an edit" : .null),
             "unsaved_changes": .bool(hasUnsavedChanges),
@@ -110,6 +114,7 @@ extension VideoEditorModel {
             project.clips.isEmpty ? nil : "\(project.clips.count) clip\(project.clips.count == 1 ? "" : "s")",
             project.autoEdit == nil ? nil : "auto-edit suggestions",
             project.captions?.isEnabled == true ? "captions" : nil,
+            project.chapters.isEmpty ? nil : "\(placedChapters.count) chapters",
         ].compactMap { $0 }
         let summary = "The edit is \(time.duration.clockText) long" + (counts.isEmpty ? ", with no edits yet." : ": \(counts.joined(separator: ", ")).")
         return AgentToolResult(summary, structured: structured)

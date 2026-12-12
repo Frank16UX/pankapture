@@ -46,7 +46,7 @@ Video editor (after a recording: the thumbnail, the notification, or **Edit Last
 |---|---|
 | Space · J K L · ← → | play/pause · back, pause, faster · step a frame (⇧ = 1 s) |
 | S · drag on the filmstrip · ⌫ | split at the playhead · select a range · delete the selected part, zoom or clip |
-| I · O · Z | trim start / end at the playhead · add a zoom |
+| I · O · Z · M | trim start / end at the playhead · add a zoom · add a chapter |
 | ⌘I · ⌥← ⌥→ | import videos, pictures or GIFs (or drop them on the editor) · nudge the selected clip a frame |
 | ⌘S · ⌘E · ⌘Z / ⇧⌘Z | save edits · export · undo / redo |
 

@@ -324,6 +324,11 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **Outputs:**
   - MP4s get a QuickTime chapter track (a text track associated with the video); the site gets WebVTT chapters.
   - The cover is a CoreGraphics template (frame, scrim, title, date and duration) saved as a 1920 × 1080 JPEG. It's also the link preview image.
+- **As built (M12):**
+  - `ChapterPass` (AutoEdit) numbers the edited video's sentences with their times; the model answers with sentence numbers, so starts always land on a sentence. Checks fix a first chapter that isn't at 0 and drop chapters under 20 s apart; out-of-range sentences, empty titles or too many chapters retry once, then section breaks take over.
+  - `placedChapters` maps source starts to the edited timeline: a cut start resumes where the video does, and two that land together keep the later one.
+  - MP4s carry a disabled 3GPP text track linked as the video's chapter list; Export can also save `<name>.chapters.vtt`.
+  - `CoverRenderer` draws the template over a frame from the export path; the Chapters pane previews it, and `set_cover` returns it to agents.
 
 **ADR-54: Sharing encodes HLS on the Mac and stores it in the owner's Cloudflare R2, served by a Worker behind signed cookies (M12).** Details are in [SHARING.md](SHARING.md).
 - **Encoding:** one compositing pass feeds one VideoToolbox session per quality level, with a keyframe forced at every 6 s segment boundary so the versions line up for switching. `AVAssetWriter` in Apple HLS fMP4 mode (passthrough) cuts the segments, and the app writes the playlists.
