@@ -104,6 +104,9 @@ extension VideoEditorModel {
         case "remove_clip": return try agentRemoveClip(tool, a)
         // Output
         case "export": return try await agentExport(a, progress: progress)
+        case "share": return try await agentShare(a)
+        case "update_share": return try await agentUpdateShare(a)
+        case "get_comments": return try await agentComments(a)
         default:
             throw AgentError(.unsupported, "\(tool.name) isn't something the editor does.")
         }

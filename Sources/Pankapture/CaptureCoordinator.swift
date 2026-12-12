@@ -77,6 +77,9 @@ final class CaptureCoordinator {
         CaptureNotifier.shared.onEditRecording = { [weak self] url in
             self?.openRecording(url)
         }
+        CaptureNotifier.shared.onShowComment = { [weak self] url, time in
+            self?.videoEditor.open(url: url, atEditedTime: time)
+        }
         Task { [weak self] in
             await self?.recording.recoverInterruptedRecordings { url in
                 self?.recordingSaved(at: url, videoSize: .zero)
@@ -407,6 +410,7 @@ final class CaptureCoordinator {
                 },
                 onOpenRecording: { [weak self] url in self?.openRecording(url) }
             )
+            libraryWindowController?.onShareRecording = { [weak self] url in self?.videoEditor.share(url: url) }
         }
         libraryWindowController?.show()
     }
@@ -706,6 +710,9 @@ final class CaptureCoordinator {
                 NSWorkspace.shared.recycle(source == url ? [url] : [url, source])
             }
             if let id = item.libraryID { Task { await library?.delete(ids: [id]) } }
+        case let (.share, .video(url, _)):
+            quickAccess.dismiss(item)
+            videoEditor.share(url: item.fileURL ?? url)
         case (.reveal, _):
             if let url = item.fileURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case (.open, _):

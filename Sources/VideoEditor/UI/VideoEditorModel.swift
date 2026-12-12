@@ -117,6 +117,14 @@ final class VideoEditorModel {
     /// When the running export started, for the time-left estimate.
     private(set) var exportStartDate: Date?
     var isShowingExportSheet = false
+    /// Share Online (PRD SH-2; VideoEditorModel+Share.swift).
+    var isShowingShareSheet = false
+    /// An agent asks to share or change who can watch; the editor shows it
+    /// and the tool waits for the answer (AG-6).
+    var agentShareRequest: AgentShareRequest?
+    /// Where to put the playhead once loaded, in edited seconds (a comment's
+    /// moment, SH-7).
+    @ObservationIgnored var pendingMoment: Double?
 
     // MARK: Auto-edit (PRD §5.11; actions in VideoEditorModel+AutoEdit.swift)
 
@@ -337,7 +345,12 @@ final class VideoEditorModel {
                 // Before the first preview frame needs the model (CAM-7).
                 Task.detached(priority: .userInitiated) { CameraMatte.prepare(quality: .fast) }
             }
-            rebuildPlayerItem(seekToSource: project.trim.start)
+            if let moment = pendingMoment {
+                pendingMoment = nil
+                rebuildPlayerItem(seekToSource: timeline.sourceTime(forOutput: moment))
+            } else {
+                rebuildPlayerItem(seekToSource: project.trim.start)
+            }
             startAnalysis(media)
             logReadyIfComplete()
             if project.voice?.isActive == true { updateVoice() }
@@ -1250,6 +1263,9 @@ final class VideoEditorModel {
         exportTask?.cancel()
         autoEditTask?.cancel()
         chapterTask?.cancel()
+        // An agent's share question goes unanswered: that's a no. A running
+        // share keeps going in ShareCenter after the window closes.
+        answerAgentShareRequest(false)
         voiceTask?.cancel()
         waveformTasks.values.forEach { $0.cancel() }
         analysisTasks.forEach { $0.cancel() }

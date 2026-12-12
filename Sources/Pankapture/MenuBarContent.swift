@@ -2,6 +2,7 @@ import AppCore
 import AppKit
 import Library
 import QuickAccess
+import Sharing
 import SwiftUI
 
 /// The menu shown from the menu bar icon.
@@ -15,6 +16,25 @@ struct MenuBarContent: View {
         return "Development Build (\(version))"
     }
 
+    /// Shares in progress (PRD SH-3): what's happening, and the link.
+    @ViewBuilder private var sharingItems: some View {
+        let jobs = ShareCenter.shared.jobs.values.filter { $0.phase.isRunning }.sorted { $0.title < $1.title }
+        if !jobs.isEmpty {
+            Section("Sharing") {
+                ForEach(jobs) { job in
+                    let percent = job.phase.fraction.formatted(.percent.precision(.fractionLength(0)))
+                    Button("“\(job.title)”: \(job.phase.title) \(percent)", systemImage: "icloud.and.arrow.up") {
+                        if let url = ShareCenter.shared.records[job.recording]?.url {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        }
+                    }
+                    .help("Copy the link")
+                }
+            }
+        }
+    }
+
     var body: some View {
         if !SoftwareUpdate.isReleaseBuild {
             // Local builds only: release builds (and so everyone else) never show it.
@@ -22,6 +42,7 @@ struct MenuBarContent: View {
             Divider()
         }
         updateItems
+        sharingItems
 
         Section("Screenshot") {
             actionButton(.captureArea, symbol: "rectangle.dashed")

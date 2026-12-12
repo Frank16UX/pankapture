@@ -1,6 +1,7 @@
 import AppCore
 import AppKit
 import DesignSystem
+import Sharing
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -34,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agentBridge.start()
         handleOpenDocuments()
         CaptureNotifier.shared.configure()
+        // Sharing (M12): unfinished uploads go on; new comments notify (SH-3, SH-7).
+        ShareCenter.shared.onNewComments = { comments, record in
+            CaptureNotifier.shared.notifyComments(comments, record: record)
+        }
+        ShareCenter.shared.resumeUploads()
+        ShareCenter.shared.startCheckingComments()
         UpdateController.shared.isSafeToQuit = { [coordinator] in !coordinator.recording.isRecording }
         UpdateController.shared.start()
         OnboardingWindow.showIfNeeded()

@@ -198,7 +198,7 @@ extension VideoEditorModel {
     }
 
     /// The word's middle plays in the edit.
-    static func plays(_ word: TranscriptWord, in timeline: Timeline) -> Bool {
+    nonisolated static func plays(_ word: TranscriptWord, in timeline: Timeline) -> Bool {
         timeline.outputTime(forSource: (word.start + word.end) / 2) != nil
     }
 
@@ -209,7 +209,7 @@ extension VideoEditorModel {
     }
 
     /// Words grouped at sentence ends, long silences and cuts.
-    static func sentences(_ words: [TranscriptWord], timeline: Timeline, includeRemoved: Bool) -> [Sentence] {
+    nonisolated static func sentences(_ words: [TranscriptWord], timeline: Timeline, includeRemoved: Bool) -> [Sentence] {
         var sentences: [Sentence] = []
         var start: Int?
         func close(_ end: Int) {

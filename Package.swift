@@ -16,7 +16,7 @@ let package = Package(
         // App shell: lifecycle, menu bar, settings, coordinators. Thin by design.
         .executableTarget(
             name: "Pankapture",
-            dependencies: ["AppCore", "Capture", "Annotation", "DesignSystem", "Overlay", "Library", "QuickAccess", "Recording", "VideoEditor", "AIProviders", "AutoEdit", "Transcription", "AgentTools"]
+            dependencies: ["AppCore", "Capture", "Annotation", "DesignSystem", "Overlay", "Library", "QuickAccess", "Recording", "VideoEditor", "AIProviders", "AutoEdit", "Transcription", "AgentTools", "Sharing"]
         ),
 
         // Settings, hot keys, permissions, file naming, logging. No UI.
@@ -42,10 +42,10 @@ let package = Package(
 
         // Video editor: edit model, timeline math, composition, zoom/background
         // compositor, MP4/GIF export, editor window (M5).
-        .target(name: "VideoEditor", dependencies: ["AppCore", "DesignSystem", "Transcription", "AIProviders", "AutoEdit", "AgentTools"]),
+        .target(name: "VideoEditor", dependencies: ["AppCore", "DesignSystem", "Transcription", "AIProviders", "AutoEdit", "AgentTools", "Sharing"]),
 
         // Capture history (M6): SwiftData index, re-editable originals, OCR, library window.
-        .target(name: "Library", dependencies: ["AppCore", "Annotation", "DesignSystem"]),
+        .target(name: "Library", dependencies: ["AppCore", "Annotation", "DesignSystem", "Sharing"]),
 
         // Smart editing (M8, macOS 26+). On-device speech-to-text with word timings.
         .target(name: "Transcription", dependencies: ["AppCore"]),
@@ -59,6 +59,10 @@ let package = Package(
         // Agent tools (M11, ADR-52): MCP session, tool catalog, input checks, and the
         // local socket between the helper and the app. No UI.
         .target(name: "AgentTools", dependencies: ["AppCore"]),
+
+        // Sharing (M12, ADR-54/55): the owner's site API, the device token in the
+        // Keychain, and the resumable upload queue. No UI.
+        .target(name: "Sharing", dependencies: ["AppCore"]),
 
         // `pankapture-mcp`: the MCP server agents start over stdio; copied into
         // `Contents/Helpers` and forwards each call to the running app.
@@ -74,9 +78,10 @@ let package = Package(
         .testTarget(name: "CaptureTests", dependencies: ["Capture"]),
         .testTarget(name: "LibraryTests", dependencies: ["Library", "Annotation", "AppCore"]),
         .testTarget(name: "RecordingTests", dependencies: ["Recording", "AppCore"]),
-        .testTarget(name: "VideoEditorTests", dependencies: ["VideoEditor", "AutoEdit", "Transcription", "AppCore", "AgentTools"]),
+        .testTarget(name: "VideoEditorTests", dependencies: ["VideoEditor", "AutoEdit", "Transcription", "AppCore", "AgentTools", "Sharing"]),
         .testTarget(name: "AutoEditTests", dependencies: ["AutoEdit", "Transcription", "AIProviders", "AppCore"]),
         .testTarget(name: "PankaptureEvalTests", dependencies: ["PankaptureEval", "AutoEdit", "AIProviders", "Transcription", "AppCore"]),
         .testTarget(name: "AgentToolsTests", dependencies: ["AgentTools", "PankaptureMCP", "AppCore"]),
+        .testTarget(name: "SharingTests", dependencies: ["Sharing", "AppCore"]),
     ]
 )

@@ -1,5 +1,6 @@
 import AppKit
 import DesignSystem
+import Sharing
 import SwiftUI
 
 /// Decoded thumbnails, keyed by file + edit version so re-edits refresh them.
@@ -113,6 +114,11 @@ struct CaptureCard: View {
 
     static let thumbnailHeight: CGFloat = 132
 
+    /// On the owner's site (SH-6).
+    private var isShared: Bool {
+        item.kind == .recording && item.exportURL.map { ShareCenter.shared.record(for: $0) != nil } == true
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PK.Spacing.xs) {
             ThumbnailView(url: item.thumbnailURL, version: item.editedAt, kind: item.kind)
@@ -137,6 +143,9 @@ struct CaptureCard: View {
                 .overlay(alignment: .topTrailing) {
                     if item.isUnavailable {
                         ThumbnailBadge(text: "Missing", systemImage: "exclamationmark.triangle.fill", tint: .yellow)
+                    } else if isShared {
+                        ThumbnailBadge(text: "Shared", systemImage: "icloud.fill")
+                            .help("Shared online")
                     }
                 }
 

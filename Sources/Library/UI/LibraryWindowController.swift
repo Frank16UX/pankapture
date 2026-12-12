@@ -22,6 +22,11 @@ public final class LibraryWindowController: NSWindowController, NSWindowDelegate
         didSet { model.onOpenRecording = onOpenRecording }
     }
 
+    /// Opens a recording's Share Online sheet (SH-2).
+    public var onShareRecording: ((URL) -> Void)? {
+        didSet { model.onShareRecording = onShareRecording }
+    }
+
     /// Called with true when the window opens and false when it closes, e.g. to
     /// switch the app's activation policy so the window shows in ⌘-Tab.
     public var onVisibilityChange: ((Bool) -> Void)?

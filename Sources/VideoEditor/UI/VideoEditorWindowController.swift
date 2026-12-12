@@ -43,6 +43,19 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         open(url: url, activates: true)
     }
 
+    /// Opens `url` with its Share Online sheet (PRD SH-2, from history or the thumbnail).
+    public func share(url: URL) {
+        open(url: url, activates: true)
+        entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.isShowingShareSheet = true
+    }
+
+    /// Opens `url` with the playhead at `time`, in seconds of the edit: a
+    /// comment's moment (PRD SH-7).
+    public func open(url: URL, atEditedTime time: Double) {
+        open(url: url, activates: true)
+        entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.showMoment(time)
+    }
+
     /// `activates` false: an agent opened it (AG-3). The window comes up
     /// without taking focus from what the person is doing.
     private func open(url: URL, activates: Bool) {
@@ -293,6 +306,10 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "w": window.performClose(nil)
             default: return false
             }
+            return true
+        }
+        if flags == [.command, .shift], key == "e" {
+            if model.media != nil, !model.isSharing { model.isShowingShareSheet = true }
             return true
         }
         if flags == [.command, .shift], key == "z" {
