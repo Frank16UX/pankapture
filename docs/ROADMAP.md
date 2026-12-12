@@ -231,7 +231,7 @@ Chapters and covers made on the Mac, an HLS upload, and an owner-only site on Cl
    - [x] Every version in one pass, scrub previews, captions, the download MP4 (SH-2, SH-8)
    - [x] Connect a site and keep a device token (SH-1); an upload queue that resumes (SH-3); access settings (SH-4); update in place (SH-5)
    - [x] History badges and actions (SH-6); comment notifications (SH-7); upload and comments in the agent tools (AG-6, AG-8)
-   - Differences from the plan: uploads start once every version is encoded (the manifest needs each file's hash), though the link is copied at once; share records live in `shares.json`, not the library index; the thumbnail opens the share sheet, and progress shows in the editor and the menu bar (ADR-54, as built).
+   - Differences from the plan: uploads start once every version is encoded (the manifest needs each file's hash), though the link is copied at once; share records live in `shares.json`, not the library index; publishing lives in the Export sheet (Publish to Site) rather than a separate toolbar button, thumbnail button or history item, so nothing uploads unless the person picks it there; progress shows in the editor and the menu bar (ADR-54, as built).
 2. **Site** (`web/`)
    - [x] Workers app, R2 bucket, Neon schema, owner sign-in with sign-up closed (WEB-1)
    - [x] Upload API with presigned URLs; media served only with a signed cookie (WEB-9)

@@ -48,7 +48,7 @@ Video editor (after a recording: the thumbnail, the notification, or **Edit Last
 | S · drag on the filmstrip · ⌫ | split at the playhead · select a range · delete the selected part, zoom or clip |
 | I · O · Z · M | trim start / end at the playhead · add a zoom · add a chapter |
 | ⌘I · ⌥← ⌥→ | import videos, pictures or GIFs (or drop them on the editor) · nudge the selected clip a frame |
-| ⌘S · ⌘E · ⇧⌘E · ⌘Z / ⇧⌘Z | save edits · export · share online · undo / redo |
+| ⌘S · ⌘E · ⌘Z / ⇧⌘Z | save edits · export or publish · undo / redo |
 
 `pankapture://capture/area` (and `/previous`) open the overlay from launchers; non-interactive URL commands are off by default.
 
@@ -65,7 +65,7 @@ Each agent edit is one undo step named "Agent: …", and the editor's **Stop** r
 
 ### Sharing
 
-**Share Online** (⇧⌘E in the editor, the recording thumbnail, or a recording's menu in history) uploads the edited video to your own sharing site. Connect the site in **Settings ▸ Sharing**: the app keeps only a revocable device token, in the Keychain. The link is copied at once. The Mac encodes every version (up to 4K, H.264), captions, chapters, scrub previews and the cover, then uploads them, resuming after a quit or a dropped connection. Sharing again replaces the video at the same link. New comments show as notifications. Design and the site's API: [docs/SHARING.md](docs/SHARING.md).
+**Export ▸ Publish to Site** (⌘E in the editor) uploads the edited video to your own sharing site; nothing is uploaded unless you choose it there. History's menu lets you copy, update or stop publishing a published video. Connect the site in **Settings ▸ Sharing**: the app keeps only a revocable device token, in the Keychain. The link is copied at once. The Mac encodes every version (up to 4K, H.264), captions, chapters, scrub previews and the cover, then uploads them, resuming after a quit or a dropped connection. Sharing again replaces the video at the same link. New comments show as notifications. Design and the site's API: [docs/SHARING.md](docs/SHARING.md).
 
 ## Commands
 

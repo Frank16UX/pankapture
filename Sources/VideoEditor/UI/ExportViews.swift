@@ -2,10 +2,32 @@ import AppKit
 import DesignSystem
 import SwiftUI
 
-/// Export options with a size estimate (VE-8). Starting the export closes the
-/// sheet; progress and the result appear in `ExportStatusView` so the editor
-/// stays usable while it runs (VE-9).
+/// Export: save a file, or publish to the owner's site (PRD SH-2). Starting
+/// either closes the sheet; progress and the result appear over the preview
+/// so the editor stays usable while it runs (VE-9).
 struct ExportSheet: View {
+    @Bindable var model: VideoEditorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Picker("Destination", selection: $model.exportTarget) {
+                ForEach(ExportTarget.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top], PK.Spacing.l)
+
+            switch model.exportTarget {
+            case .file: ExportFilePane(model: model)
+            case .site: PublishPane(model: model)
+            }
+        }
+        .frame(width: 440)
+    }
+}
+
+/// Export options with a size estimate (VE-8).
+private struct ExportFilePane: View {
     @Bindable var model: VideoEditorModel
     @Environment(\.dismiss) private var dismiss
 
@@ -106,7 +128,6 @@ struct ExportSheet: View {
             }
             .padding([.horizontal, .bottom], PK.Spacing.l)
         }
-        .frame(width: 420)
         .onAppear { model.resetExport() }
     }
 

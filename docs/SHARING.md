@@ -12,7 +12,7 @@ The PRD says *what*; this document says *how*. Prices and limits were checked in
 
 ## 1. Summary
 
-- **The Mac does all the media work.** After the person edits, Share Online renders the edited video once and encodes it into HLS versions (2160p down to 480p, H.264, hardware), plus captions, chapters, scrub previews, a cover and a 1080p MP4 for downloads. The site never transcodes and never calls an AI provider.
+- **The Mac does all the media work.** After the person edits and picks Export ▸ Publish to Site, the app renders the edited video once and encodes it into HLS versions (2160p down to 480p, H.264, hardware), plus captions, chapters, scrub previews, a cover and a 1080p MP4 for downloads. The site never transcodes and never calls an AI provider.
 - **Storage is Cloudflare R2,** which charges for storage only, never for viewers' traffic. The site is a Cloudflare Worker that checks who may watch and streams the files from the private bucket.
 - **Accounts:** only the owner signs in (Better Auth, sign-up closed) against Neon Postgres. Viewers never need accounts: a link, a personal invite link, or a password.
 - **Cost:** about **$5.50 a month at first and $15 a month after a year** of typical use; about $41 a month after a year of heavy use (§3).

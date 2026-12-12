@@ -22,7 +22,7 @@ public final class LibraryWindowController: NSWindowController, NSWindowDelegate
         didSet { model.onOpenRecording = onOpenRecording }
     }
 
-    /// Opens a recording's Share Online sheet (SH-2).
+    /// Opens a published recording's Export sheet, set to publish (SH-5).
     public var onShareRecording: ((URL) -> Void)? {
         didSet { model.onShareRecording = onShareRecording }
     }

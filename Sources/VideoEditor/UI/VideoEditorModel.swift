@@ -117,8 +117,8 @@ final class VideoEditorModel {
     /// When the running export started, for the time-left estimate.
     private(set) var exportStartDate: Date?
     var isShowingExportSheet = false
-    /// Share Online (PRD SH-2; VideoEditorModel+Share.swift).
-    var isShowingShareSheet = false
+    /// Where the Export sheet sends the video: a file, or the owner's site (SH-2).
+    var exportTarget: ExportTarget = .file
     /// An agent asks to share or change who can watch; the editor shows it
     /// and the tool waits for the answer (AG-6).
     var agentShareRequest: AgentShareRequest?

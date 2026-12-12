@@ -20,7 +20,7 @@ struct MenuBarContent: View {
     @ViewBuilder private var sharingItems: some View {
         let jobs = ShareCenter.shared.jobs.values.filter { $0.phase.isRunning }.sorted { $0.title < $1.title }
         if !jobs.isEmpty {
-            Section("Sharing") {
+            Section("Publishing") {
                 ForEach(jobs) { job in
                     let percent = job.phase.fraction.formatted(.percent.precision(.fractionLength(0)))
                     Button("“\(job.title)”: \(job.phase.title) \(percent)", systemImage: "icloud.and.arrow.up") {

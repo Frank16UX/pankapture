@@ -92,7 +92,7 @@ public final class ShareCenter {
             case .starting: "Starting…"
             case .encoding: "Preparing versions…"
             case .uploading: "Uploading…"
-            case .finished: "Shared"
+            case .finished: "Published"
             case .failed(let message): message
             }
         }

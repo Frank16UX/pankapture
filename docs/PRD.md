@@ -352,11 +352,11 @@ Chapters, title, summary, cover and captions are made on the Mac, from the trans
 | CH-3 | Exported MP4s carry the chapters, and a WebVTT chapters file can be saved next to the export. | Should | M12 ✅ |
 | CH-4 | **Cover:** a frame (suggested: one where the camera fills the frame, otherwise one from the first chapter; or the playhead's) with the title, date and duration set over it, from a template. | Must | M12 ✅ |
 | SH-1 | **Connect your site:** Settings ▸ Sharing takes the site's address and the owner's email and password. The app keeps only a revocable device token, in the Keychain. Disconnect revokes it. | Must | M12 ✅ |
-| SH-2 | **Share Online** from the editor, the thumbnail, history and the agent tools: the app makes every version up to the recording's resolution (2160p, 1440p, 1080p, 720p, 480p; H.264, hardware encoded), captions from the corrected transcript, chapters, the cover, scrub previews, the title and summary, and a 1080p MP4 for downloads, then uploads 1080p first so the link works as soon as possible. | Must | M12 ✅ |
-| SH-3 | **Link at once:** the link is copied as soon as sharing starts, and the page says the video is processing until its first version is up. Progress shows in the editor, the thumbnail and the menu bar. Uploads resume after a dropped connection or a quit. | Must | M12 ✅ |
+| SH-2 | **Publish, only when chosen:** the editor's Export sheet offers **Publish to Site** beside **Save to File**, and the agent tools can publish after the person confirms (AG-6). Nothing uploads otherwise. Publishing the app makes every version up to the recording's resolution (2160p, 1440p, 1080p, 720p, 480p; H.264, hardware encoded), captions from the corrected transcript, chapters, the cover, scrub previews, the title and summary, and a 1080p MP4 for downloads, then uploads 1080p first so the link works as soon as possible. | Must | M12 ✅ |
+| SH-3 | **Link at once:** the link is copied as soon as sharing starts, and the page says the video is processing until its first version is up. Progress shows in the editor and the menu bar. Uploads resume after a dropped connection or a quit. | Must | M12 ✅ |
 | SH-4 | **Who can watch**, per video, in the app and on the site: **Anyone with the link** or **Invited people only**, plus an optional **password** and **expiry date**, and **Allow download** and **Allow comments** switches. Invited people each get a personal link the owner sends them (there's no email, §9). Defaults are set in Settings ▸ Sharing. | Must | M12 ✅ |
 | SH-5 | **Update in place:** sharing a recording again after more edits replaces the video at the same link. Title, chapters and comments stay; comments made on an earlier version say so. | Should | M12 ✅ |
-| SH-6 | **In history:** shared recordings are marked and offer Copy Link, Open on Site and Stop Sharing (which deletes the video from the site, after a confirmation). Deleting a recording on the Mac never deletes it online. | Must | M12 ✅ |
+| SH-6 | **In history:** shared recordings are marked and offer Copy Link, Open on Site, Update Published Video (which opens Export set to publish) and Stop Publishing (which deletes the video from the site, after a confirmation). Deleting a recording on the Mac never deletes it online. | Must | M12 ✅ |
 | SH-7 | **New comments** show as Mac notifications while the site is connected (the app checks every 15 minutes), opening the recording with the comment's moment selected. | Should | M12 ✅ |
 | SH-8 | **Small uploads:** bitrates tuned for screen content, sparse keyframes aligned to the segments (the ADR-30 approach), and the original never uploaded. | Must | M12 ✅ |
 
@@ -404,7 +404,7 @@ A small web app the owner deploys to their own Cloudflare account, in `web/` of 
 | Preview with an imported video clip over the screen or camera (MD-3) | 30 fps, no dropped frames |
 | Sync by sound of a 20 min clip (MD-5) | ≤ 10 s |
 | Agent edit → change visible in the open editor (AG-5) | ≤ 200 ms |
-| Share Online, every version of a 10 min 1080p60 recording encoded (SH-2) | ≤ the recording's length (to verify first, SHARING §9) |
+| Publish to Site, every version of a 10 min 1080p60 recording encoded (SH-2) | ≤ the recording's length (to verify first, SHARING §9) |
 | Watch page → first frame playing (WEB-4) | ≤ 2 s on a 25 Mbps connection |
 
 ### 6.2 Reliability

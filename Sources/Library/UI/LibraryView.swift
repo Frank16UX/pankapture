@@ -61,7 +61,7 @@ struct LibraryView: View {
         } message: { _ in
             Text("The video, its link and its comments are deleted from your site. The recording on this Mac stays.")
         }
-        .alert("Couldn't Stop Sharing", isPresented: Binding(
+        .alert("Couldn't Stop Publishing", isPresented: Binding(
             get: { model.sharingError != nil },
             set: { if !$0 { model.sharingError = nil } }
         )) {
@@ -392,12 +392,9 @@ private struct ItemContextMenu: View {
             if model.shareRecord(for: item) != nil {
                 Button("Copy Link") { model.copyShareLink(item) }
                 Button("Open on Site") { model.openShareLink(item) }
-                Button("Update Shared Video…") { model.shareOnline(item) }
+                Button("Update Published Video…") { model.updatePublished(item) }
                     .disabled(item.isExportMissing)
-                Button("Stop Sharing…", role: .destructive) { model.stopSharingRequest = item }
-            } else {
-                Button("Share Online…") { model.shareOnline(item) }
-                    .disabled(item.isExportMissing)
+                Button("Stop Publishing…", role: .destructive) { model.stopSharingRequest = item }
             }
         }
         Divider()

@@ -52,9 +52,6 @@ struct EditorView: View {
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet(model: model)
         }
-        .sheet(isPresented: $model.isShowingShareSheet) {
-            ShareSheet(model: model)
-        }
         .alert(model.agentShareRequest?.title ?? "", isPresented: Binding(
             get: { model.agentShareRequest != nil },
             set: { if !$0 { model.answerAgentShareRequest(false) } }
@@ -106,16 +103,12 @@ struct EditorView: View {
                 .help("Save Edits — ⌘S")
         }
         ToolbarItem(placement: .primaryAction) {
-            Button(model.shareRecord == nil ? "Share Online…" : "Update Shared Video…", systemImage: "icloud.and.arrow.up") {
-                model.isShowingShareSheet = true
+            Button("Export…", systemImage: "square.and.arrow.up") {
+                model.exportTarget = .file
+                model.isShowingExportSheet = true
             }
-            .disabled(model.media == nil || model.isSharing)
-            .help(model.shareRecord == nil ? "Share Online — ⇧⌘E" : "Update the Shared Video at the Same Link — ⇧⌘E")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button("Export…", systemImage: "square.and.arrow.up") { model.isShowingExportSheet = true }
-                .disabled(model.media == nil || model.isExporting)
-                .help("Export MP4 or GIF — ⌘E")
+            .disabled(model.media == nil || model.isExporting)
+            .help("Export MP4 or GIF, or Publish to Your Site — ⌘E")
         }
     }
 }

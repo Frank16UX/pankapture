@@ -134,7 +134,7 @@ final class LibraryBrowserModel {
     @ObservationIgnored private var lastQueryText: String?
     @ObservationIgnored var onReEditScreenshot: ((LibraryScreenshot) -> Void)?
     @ObservationIgnored var onOpenRecording: ((URL) -> Void)?
-    /// Opens a recording's Share Online sheet in the video editor (SH-2).
+    /// Opens a published recording's Export sheet, set to publish, to update it (SH-5).
     @ObservationIgnored var onShareRecording: ((URL) -> Void)?
     /// A recording to stop sharing, waiting for confirmation (SH-6).
     var stopSharingRequest: CaptureSnapshot?
@@ -358,7 +358,7 @@ final class LibraryBrowserModel {
         return ShareCenter.shared.record(for: url)
     }
 
-    func shareOnline(_ item: CaptureSnapshot) {
+    func updatePublished(_ item: CaptureSnapshot) {
         if let url = item.exportURL, !item.isExportMissing { onShareRecording?(url) }
     }
 

@@ -3,7 +3,7 @@ import AppKit
 import Foundation
 import Sharing
 
-/// Share Online from the editor (PRD SH-2 to SH-5): the edit as it is now
+/// Publish to Site from the Export sheet (PRD SH-2 to SH-5): the edit as it is now
 /// becomes a new version of the recording's video on the owner's site.
 extension VideoEditorModel {
     var shareCenter: ShareCenter { .shared }

@@ -43,10 +43,13 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         open(url: url, activates: true)
     }
 
-    /// Opens `url` with its Share Online sheet (PRD SH-2, from history or the thumbnail).
-    public func share(url: URL) {
+    /// Opens `url` with the Export sheet set to publish (PRD SH-5, history's
+    /// Update Published Video).
+    public func publish(url: URL) {
         open(url: url, activates: true)
-        entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.isShowingShareSheet = true
+        guard let model = entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model else { return }
+        model.exportTarget = .site
+        model.isShowingExportSheet = true
     }
 
     /// Opens `url` with the playhead at `time`, in seconds of the edit: a
@@ -301,15 +304,15 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "z": model.undo()
             case "s": model.save()
             case "x": model.cutSelection()
-            case "e": if model.media != nil { model.isShowingExportSheet = true }
+            case "e":
+                if model.media != nil {
+                    model.exportTarget = .file
+                    model.isShowingExportSheet = true
+                }
             case "i": if model.media != nil { model.showImportPanel() }
             case "w": window.performClose(nil)
             default: return false
             }
-            return true
-        }
-        if flags == [.command, .shift], key == "e" {
-            if model.media != nil, !model.isSharing { model.isShowingShareSheet = true }
             return true
         }
         if flags == [.command, .shift], key == "z" {

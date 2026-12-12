@@ -2,9 +2,22 @@ import DesignSystem
 import Sharing
 import SwiftUI
 
-/// Share Online (PRD SH-2, SH-4): who can watch, then Share. Sharing again
-/// replaces the video at the same link (SH-5).
-struct ShareSheet: View {
+/// Where the Export sheet sends the video. Publishing happens only when the
+/// person picks it here (PRD SH-2).
+enum ExportTarget: String, CaseIterable, Identifiable {
+    case file, site
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .file: "Save to File"
+        case .site: "Publish to Site"
+        }
+    }
+}
+
+/// The Export sheet's Publish to Site pane (PRD SH-2, SH-4): who can watch,
+/// then Publish. Publishing again replaces the video at the same link (SH-5).
+struct PublishPane: View {
     @Bindable var model: VideoEditorModel
     @Environment(\.dismiss) private var dismiss
     @State private var settings = ShareSettings(title: "")
@@ -29,7 +42,7 @@ struct ShareSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(isUpdate ? "Update" : "Share") {
+                Button(isUpdate ? "Update" : "Publish") {
                     var settings = settings
                     if !hasPassword {
                         settings.password = nil
@@ -46,7 +59,6 @@ struct ShareSheet: View {
             }
             .padding([.horizontal, .bottom], PK.Spacing.l)
         }
-        .frame(width: 440)
         .onAppear {
             settings = model.shareSettingsDraft()
             hasPassword = model.shareRecord?.hasPassword == true
@@ -96,7 +108,7 @@ struct ShareSheet: View {
                     Text("1080p").tag(1080)
                 }
             } footer: {
-                Text("Every smaller version is made too, and 1080p goes up first. The link is copied as soon as sharing starts; the page says the video is processing until it can play.")
+                Text("Every smaller version is made too, and 1080p goes up first. The link is copied as soon as publishing starts; the page says the video is processing until it can play.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -150,7 +162,7 @@ struct ShareStatusView: View {
                     .font(.headline)
                 if job.phase.isRunning {
                     ProgressView(value: job.phase.fraction)
-                        .accessibilityLabel("Sharing progress")
+                        .accessibilityLabel("Publishing progress")
                 }
                 Text(detail(job))
                     .font(.callout)
@@ -174,9 +186,9 @@ struct ShareStatusView: View {
 
     private func headline(_ job: ShareCenter.Job) -> String {
         switch job.phase {
-        case .failed: "Sharing Failed"
-        case .finished: "Shared"
-        default: job.isPlayable ? "Viewers can watch now" : "Sharing “\(job.title)”"
+        case .failed: "Publishing Failed"
+        case .finished: "Published"
+        default: job.isPlayable ? "Viewers can watch now" : "Publishing “\(job.title)”"
         }
     }
 

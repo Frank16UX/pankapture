@@ -145,7 +145,7 @@ struct CaptureCard: View {
                         ThumbnailBadge(text: "Missing", systemImage: "exclamationmark.triangle.fill", tint: .yellow)
                     } else if isShared {
                         ThumbnailBadge(text: "Shared", systemImage: "icloud.fill")
-                            .help("Shared online")
+                            .help("Published to your site")
                     }
                 }
 

@@ -20,7 +20,7 @@ struct SharingSettingsView: View {
                     LabeledContent("Site") {
                         Link(site.host ?? site.absoluteString, destination: site)
                     }
-                    LabeledContent("Shared videos", value: "\(center.records.count)")
+                    LabeledContent("Published videos", value: "\(center.records.count)")
                     HStack {
                         Spacer()
                         Button("Disconnect") {
@@ -33,7 +33,7 @@ struct SharingSettingsView: View {
                         .disabled(isWorking)
                     }
                 } footer: {
-                    Text("Disconnecting signs this Mac out of your site. Shared videos stay online; manage them on the site.")
+                    Text("Disconnecting signs this Mac out of your site. Published videos stay online; manage them on the site.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -60,7 +60,7 @@ struct SharingSettingsView: View {
                 } header: {
                     Text("Your Sharing Site")
                 } footer: {
-                    Text("Share Online uploads to your own site. This Mac keeps only a sign-in it can revoke, in the Keychain; your password isn't saved.")
+                    Text("Export ▸ Publish to Site uploads to your own site, only when you choose it. This Mac keeps only a sign-in it can revoke, in the Keychain; your password isn't saved.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -81,7 +81,7 @@ struct SharingSettingsView: View {
             } header: {
                 Text("New Shares")
             } footer: {
-                Text("Each share can change these. Versions are never bigger than the recording.")
+                Text("Each publish can change these. Versions are never bigger than the recording.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

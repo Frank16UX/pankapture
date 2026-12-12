@@ -447,7 +447,7 @@ public enum AgentToolCatalog {
                       ("burn_captions", Schema.boolean("Draw captions into the video (default: the project's setting).")),
                       ("path", Schema.string("Absolute path of the file to write.")),
                   ], required: ["id", "format"])),
-        AgentTool(name: "share", title: "Share Online",
+        AgentTool(name: "share", title: "Publish to Site",
                   description: "Uploads the edited video to the owner's sharing site, or replaces it at the same link if it's already shared. The app first asks the person to confirm, saying what will be shared and with whom; this waits for the answer. Returns the link as soon as it exists; the versions keep uploading (see get_comments for progress).",
                   kind: .output, inputSchema: Schema.object([
                       ("id", Schema.id),
@@ -459,7 +459,7 @@ public enum AgentToolCatalog {
                       ("highest", Schema.choice(["2160p", "1440p", "1080p"], "The largest version to make.")),
                       ("invitees", Schema.array(Schema.string("A person's name."), "Makes the video invite-only and returns a personal link for each name; nothing is sent to them.")),
                   ], required: ["id"])),
-        AgentTool(name: "update_share", title: "Update Shared Video",
+        AgentTool(name: "update_share", title: "Update Published Video",
                   description: "Changes a shared video's title, summary or who can watch, without uploading again. Changing who can watch asks the person to confirm first.",
                   kind: .output, inputSchema: Schema.object([
                       ("id", Schema.id),

@@ -15,8 +15,6 @@ public enum ThumbnailContent: @unchecked Sendable {
 
 public enum ThumbnailAction: Sendable {
     case copy, save, edit, pin, delete, reveal, open
-    /// Opens the editor's Share Online sheet (PRD SH-2).
-    case share
 }
 
 /// One capture waiting in the corner stack.
@@ -331,8 +329,6 @@ private struct ThumbnailCard: View {
                     Spacer()
                     if !item.isVideo {
                         corner("Pin to Screen", "pin") { onAction(.pin) }
-                    } else if !item.isProcessing, item.fileURL?.pathExtension.lowercased() != "gif" {
-                        corner("Share Online…", "icloud.and.arrow.up") { onAction(.share) }
                     }
                 }
                 Spacer()
