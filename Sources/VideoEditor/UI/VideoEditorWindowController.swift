@@ -43,6 +43,22 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         open(url: url, activates: true)
     }
 
+    /// Opens `url` with the Export sheet set to publish (PRD SH-5, history's
+    /// Update Published Video).
+    public func publish(url: URL) {
+        open(url: url, activates: true)
+        guard let model = entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model else { return }
+        model.exportTarget = .site
+        model.isShowingExportSheet = true
+    }
+
+    /// Opens `url` with the playhead at `time`, in seconds of the edit: a
+    /// comment's moment (PRD SH-7).
+    public func open(url: URL, atEditedTime time: Double) {
+        open(url: url, activates: true)
+        entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.showMoment(time)
+    }
+
     /// `activates` false: an agent opened it (AG-3). The window comes up
     /// without taking focus from what the person is doing.
     private func open(url: URL, activates: Bool) {
@@ -288,7 +304,11 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "z": model.undo()
             case "s": model.save()
             case "x": model.cutSelection()
-            case "e": if model.media != nil { model.isShowingExportSheet = true }
+            case "e":
+                if model.media != nil {
+                    model.exportTarget = .file
+                    model.isShowingExportSheet = true
+                }
             case "i": if model.media != nil { model.showImportPanel() }
             case "w": window.performClose(nil)
             default: return false
@@ -332,6 +352,7 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "k": model.pause()
             case "l": model.playFaster()
             case "z": model.addZoomAtPlayhead()
+            case "m": model.addChapterAtPlayhead()
             case "s": model.splitAtPlayhead()
             case "[": model.setSelectedEdgeToPlayhead(start: true)
             case "]": model.setSelectedEdgeToPlayhead(start: false)

@@ -368,6 +368,21 @@ private struct RulerLane: View {
                 }
                 time += step
             }
+            // Chapters (CH-1): a flag where each one starts, after cuts.
+            let timeline = model.timeline
+            for chapter in model.placedChapters {
+                let source = timeline.sourceTime(forOutput: chapter.start)
+                guard source >= scale.start, source <= scale.end else { continue }
+                let x = scale.x(source)
+                let tint = model.selectedChapterID == chapter.id ? Color.accentColor : Color.accentColor.opacity(0.65)
+                var flag = Path()
+                flag.move(to: CGPoint(x: x, y: 0))
+                flag.addLine(to: CGPoint(x: x + 7, y: 0))
+                flag.addLine(to: CGPoint(x: x, y: 7))
+                flag.closeSubpath()
+                context.fill(flag, with: .color(tint))
+                context.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(tint.opacity(0.6)))
+            }
             // Speed changes (VE-11).
             for segment in model.project.speedSegments where segment.range.end >= scale.start && segment.range.start <= scale.end {
                 let rect = CGRect(x: scale.x(segment.range.start), y: size.height - 9, width: scale.width(segment.range), height: 8)

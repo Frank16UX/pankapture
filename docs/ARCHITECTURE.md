@@ -303,7 +303,7 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
   - Times cross the boundary as output seconds (what the editor shows) and are converted to source seconds through `Timeline` in exactly one place.
   - Frames render through the export path at most 1280 px wide and return as PNG image content.
   - Transcription, auto-edit, export and upload report MCP progress notifications.
-  - Sharing tools wait for the user's answer in an app sheet (AG-6).
+  - Sharing tools wait for the user's answer in an alert in the editor (AG-6).
 - **As built** (M11):
   - The tools live in `VideoEditor/Agent/`, beside the editor whose `edit` funnel they use, so `VideoEditor` depends on the UI-free `AgentTools` service module. `VideoEditorWindowController.performAgentCall` is the one public entry: it checks the arguments against the tool's schema, opens the editor without taking focus (`orderFrontRegardless`, no activation) and waits for the recording to load. The app target's `AgentBridge` owns the socket, finds recordings in the library (`list_recordings`, IDs) and answers `not_enabled` while Settings ▸ Agents is off.
   - One undo step per call: `asOneStep(named:)` records the project once, under "Agent: <tool title>", however many edits the call makes; Undo and Redo show the name. Each tool applies its change to a copy and throws before anything changes, then commits the copy in one step.
@@ -312,7 +312,7 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
   - `get_transcript` transcribes with the editor's transcriber when no transcript is cached, and caches it as auto-edit does; the project doesn't change.
   - The socket's thread waits for the main actor's answer; progress frames are sent under a lock, since progress comes from the export's and the analyzer's threads.
   - Stop sets the editor's state; calls fail with `stopped` until Resume. The indicator stays 20 s after the last call.
-  - Not yet: `share` and `update_share` (with the in-app confirmation) and `get_comments` come with the site in M12; chapters, title and summary come with CH-1 and CH-2.
+  - M12 added chapters, title, summary and cover (CH-1, CH-2) and `share`, `update_share` and `get_comments` (ADR-54).
 - **Rejected:**
   - **An HTTP server on localhost:** any web page can reach localhost, so it would need tokens and Origin checks.
   - **Editing project files directly:** it would fight the open editor and get no checks, no preview and no undo.
@@ -324,6 +324,11 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **Outputs:**
   - MP4s get a QuickTime chapter track (a text track associated with the video); the site gets WebVTT chapters.
   - The cover is a CoreGraphics template (frame, scrim, title, date and duration) saved as a 1920 × 1080 JPEG. It's also the link preview image.
+- **As built (M12):**
+  - `ChapterPass` (AutoEdit) numbers the edited video's sentences with their times; the model answers with sentence numbers, so starts always land on a sentence. Checks fix a first chapter that isn't at 0 and drop chapters under 20 s apart; out-of-range sentences, empty titles or too many chapters retry once, then section breaks take over.
+  - `placedChapters` maps source starts to the edited timeline: a cut start resumes where the video does, and two that land together keep the later one.
+  - MP4s carry a disabled 3GPP text track linked as the video's chapter list; Export can also save `<name>.chapters.vtt`.
+  - `CoverRenderer` draws the template over a frame from the export path; the Chapters pane previews it, and `set_cover` returns it to agents.
 
 **ADR-54: Sharing encodes HLS on the Mac and stores it in the owner's Cloudflare R2, served by a Worker behind signed cookies (M12).** Details are in [SHARING.md](SHARING.md).
 - **Encoding:** one compositing pass feeds one VideoToolbox session per quality level, with a keyframe forced at every 6 s segment boundary so the versions line up for switching. `AVAssetWriter` in Apple HLS fMP4 mode (passthrough) cuts the segments, and the app writes the playlists.
@@ -337,6 +342,12 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
   - **A managed video service:** it needs the full source uploaded, and its storage or above-1080p encoding costs grow; one caps at 1080p.
   - **A self-hosted media server:** it needs a VM.
   - **HEVC or AV1:** playback gaps (ADR-30).
+- **As built (app side, M12):**
+  - `HLSLadderEncoder` (VideoEditor/Export) reads the export's composition once. Each version has its own hardware H.264 session; a `VTPixelTransferSession` scales each frame to that version's size, and lower versions drop frames to 30 fps. Every version forces a keyframe at each 6 s boundary.
+  - `AVAssetWriter` in HLS mode refuses passthrough video with a numeric segment interval, so the writer's interval is `.indefinite` and the encoder calls `flushSegment()` when video and sound both reach the next boundary. Both tracks are passthrough: the sound is encoded to AAC once, to a temporary file, and shared by every version.
+  - `SharePackageBuilder` writes the package to `Uploads/<video>/package/`: the versions, `cover.jpg`, `chapters.vtt` and `chapters.json`, `transcript.json` (edited times), caption tracks (only when captions aren't burned in), scrub previews (sprite sheets and a WebVTT index) and the download MP4. The manifest lists every file's size and SHA-256.
+  - The `Sharing` module holds the site's API client, the device token (Keychain, one per site), `ShareUploader` and `ShareCenter`. The link exists and is copied as soon as the video is created, before encoding. Uploads start once the package is encoded, because the manifest needs each file's hash. The primary version (1080p, or the largest under it) goes up first, four files at a time. Each group is confirmed to the site, and the uploader resumes from `Uploads/<video>/state.json` after a quit or a dropped connection.
+  - Share records (video ID, link, access) live in `shares.json` in Application Support, keyed by the editable recording's path, instead of the library index. Sharing doesn't migrate the library, and history reads the records to show its badge.
 
 **ADR-55: The sharing site lives in `web/` of this repository, with its own workflow (M12).**
 - **Layout:** a pnpm workspace in `web/`.
@@ -356,7 +367,7 @@ Pankapture (executable, app shell)
  │  planned
  ├── Overlay        selection overlay, loupe, inline editor canvas + toolbars (M1)  → Capture, Annotation, DesignSystem
  ├── Recording      SCStream → AVAssetWriter, HUD, webcam/clicks/keys overlays (M3–M4)
- ├── VideoEditor    timeline, composition, zoom compositor, export (M5); agent tools (M11) → AppCore, DesignSystem, Transcription, AIProviders, AutoEdit, AgentTools
+ ├── VideoEditor    timeline, composition, zoom compositor, export (M5); agent tools (M11); share package (M12) → AppCore, DesignSystem, Transcription, AIProviders, AutoEdit, AgentTools, Sharing
  ├── Library        SwiftData history, OCR index, library window (M6)
  │
  │  smart editing (M8, macOS 26+), service modules
@@ -366,7 +377,7 @@ Pankapture (executable, app shell)
  │
  │  v2, service modules
  ├── AgentTools     MCP wire types, tool schemas, input checks, socket (M11)      → AppCore
- └── Sharing        site API client, device token, upload queue (M12)             → AppCore
+ └── Sharing        site API client, device token, upload queue, share records (M12) → AppCore
 
 pankapture-eval (executable, developer tool, not bundled)                           → AutoEdit, Transcription, AIProviders
 pankapture-mcp  (executable, bundled in Contents/Helpers; M11)                      → AgentTools
@@ -458,7 +469,7 @@ Three spaces exist and bugs live at their borders. Convert in one place per boun
 | Pointer path (v2) | `~/Library/Application Support/Pankapture/Sidecars/<video>.pointer` | `Float32` triples: output seconds, x, y (ADR-48) |
 | Imported media (v2) | `~/Library/Application Support/Pankapture/Media/<uuid>.<ext>` | copies of imported videos and pictures; GIFs as movies (ADR-50) |
 | Agent socket (v2) | `~/Library/Application Support/Pankapture/Agent/agent.sock` | Unix domain socket in a 0700 folder, same user only (ADR-52) |
-| Sharing (v2) | `UserDefaults["sharing.site"]`; the device token in the Keychain; each recording's link in the library index (schema V3) | ADR-54 |
+| Sharing (v2) | `UserDefaults["sharing.site"]`, `["sharing.defaults"]`, `["sharing.commentsCheckedAt"]`; the device token in the Keychain; each recording's link and access in `shares.json`; uploads in progress in `Uploads/<video>/` | ADR-54 |
 | Upload queue (v2) | `~/Library/Application Support/Pankapture/Uploads/<video id>/` | encoded versions and a manifest until uploaded (SHARING §5) |
 
 File names use `CaptureFileNamer`: `Pankapture 2026-10-19 at 14.27.05.png`, with ` (2)`, ` (3)` on collision.

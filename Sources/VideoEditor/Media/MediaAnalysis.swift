@@ -69,9 +69,16 @@ public enum WaveformExtractor {
     static let sampleRate: Double = 8_000
 
     /// Reads one audio track as 8 kHz mono and keeps the peak of every
-    /// `1 / bucketsPerSecond` seconds. Runs synchronously on the caller's
-    /// executor; call it from a detached task.
+    /// `1 / bucketsPerSecond` seconds. The read blocks, so it runs on its own
+    /// queue rather than the cooperative pool (`withBlockingExecutor`):
+    /// every editor that opens loads one per audio lane.
     public static func waveform(asset: AVURLAsset, trackID: CMPersistentTrackID, bucketsPerSecond: Double = 50) async throws -> Waveform {
+        try await withBlockingExecutor(label: "com.franklinperez.Pankapture.waveform") {
+            try await read(asset: asset, trackID: trackID, bucketsPerSecond: bucketsPerSecond)
+        }
+    }
+
+    private static func read(asset: AVURLAsset, trackID: CMPersistentTrackID, bucketsPerSecond: Double) async throws -> Waveform {
         guard let track = try await asset.loadTrack(withTrackID: trackID) else {
             return Waveform(bucketDuration: 1 / bucketsPerSecond, peaks: [])
         }

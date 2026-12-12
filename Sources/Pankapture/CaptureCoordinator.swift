@@ -77,6 +77,9 @@ final class CaptureCoordinator {
         CaptureNotifier.shared.onEditRecording = { [weak self] url in
             self?.openRecording(url)
         }
+        CaptureNotifier.shared.onShowComment = { [weak self] url, time in
+            self?.videoEditor.open(url: url, atEditedTime: time)
+        }
         Task { [weak self] in
             await self?.recording.recoverInterruptedRecordings { url in
                 self?.recordingSaved(at: url, videoSize: .zero)
@@ -407,6 +410,7 @@ final class CaptureCoordinator {
                 },
                 onOpenRecording: { [weak self] url in self?.openRecording(url) }
             )
+            libraryWindowController?.onShareRecording = { [weak self] url in self?.videoEditor.publish(url: url) }
         }
         libraryWindowController?.show()
     }

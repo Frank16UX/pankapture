@@ -31,6 +31,9 @@ struct SettingsView: View {
             Tab("Agents", systemImage: "terminal", value: .agents) {
                 AgentsSettingsView()
             }
+            Tab("Sharing", systemImage: "icloud.and.arrow.up", value: .sharing) {
+                SharingSettingsView()
+            }
             Tab("Permissions", systemImage: "lock.shield", value: .permissions) {
                 PermissionsSettingsView()
             }

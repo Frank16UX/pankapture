@@ -227,14 +227,16 @@ Chapters and covers made on the Mac, an HLS upload, and an owner-only site on Cl
 **Before M12:** benchmark encoding every version on the M4 Pro (SHARING §9); create the Cloudflare and Neon accounts.
 
 1. **In the app**
-   - [ ] Chapters, title and summary (CH-1, CH-2, AI-9); chapters in MP4s (CH-3); cover template (CH-4)
-   - [ ] Every version in one pass, scrub previews, captions, the download MP4 (SH-2, SH-8)
-   - [ ] Connect a site and keep a device token (SH-1); an upload queue that resumes (SH-3); access settings (SH-4); update in place (SH-5)
-   - [ ] History badges and actions (SH-6); comment notifications (SH-7); upload and comments in the agent tools (AG-6, AG-8)
+   - [x] Chapters, title and summary (CH-1, CH-2, AI-9); chapters in MP4s (CH-3); cover template (CH-4)
+   - [x] Every version in one pass, scrub previews, captions, the download MP4 (SH-2, SH-8)
+   - [x] Connect a site and keep a device token (SH-1); an upload queue that resumes (SH-3); access settings (SH-4); update in place (SH-5)
+   - [x] History badges and actions (SH-6); comment notifications (SH-7); upload and comments in the agent tools (AG-6, AG-8)
+   - Differences from the plan: uploads start once every version is encoded (the manifest needs each file's hash), though the link is copied at once; share records live in `shares.json`, not the library index; publishing lives in the Export sheet (Publish to Site) rather than a separate toolbar button, thumbnail button or history item, so nothing uploads unless the person picks it there; progress shows in the editor and the menu bar (ADR-54, as built).
 2. **Site** (`web/`)
-   - [ ] Workers app, R2 bucket, Neon schema, owner sign-in with sign-up closed (WEB-1)
-   - [ ] Upload API with presigned URLs; media served only with a signed cookie (WEB-9)
-   - [ ] Videos page (WEB-2); watch page and player (WEB-3, WEB-4); access (WEB-5); comments (WEB-6); download (WEB-7); link previews (WEB-8)
-   - [ ] `web.yml` workflow: checks on pull requests, deploy on `main`; the Mac release ignores `web/**` (ADR-55)
+   - [x] Workers app, R2 bucket, Neon schema, owner sign-in with sign-up closed (WEB-1)
+   - [x] Upload API with presigned URLs; media served only with a signed cookie (WEB-9)
+   - [x] Videos page (WEB-2); watch page and player (WEB-3, WEB-4); access (WEB-5); comments (WEB-6); download (WEB-7); link previews (WEB-8)
+   - [x] `web.yml` workflow: checks on pull requests, deploy on `main`; the Mac release ignores `web/**` (ADR-55)
+   - Built and tested locally: PGlite stands in for Neon and a local upload route for R2, with unit and API tests and a smoke script against the dev server. Not yet done: the Cloudflare and Neon accounts, the first deploy, and a check of the player in real browsers and on a phone.
 
 **QA:** share a 15 min 4K recording: the link plays at 1080p while the rest uploads; an invited-only video opens only with a personal link; password and expiry; a comment from a phone; download; the bill after the first month.

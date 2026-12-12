@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Built 2026-12-11 (M11); its QA with Claude Code on a real recording remains. `share`, `update_share` and `get_comments` come with the sharing site (M12). Requirements in [PRD §5.15](PRD.md#515-agent-tools), decision ADR-52 in [ARCHITECTURE](ARCHITECTURE.md), plan in [ROADMAP M11](ROADMAP.md#m11--agent-tools) |
+| **Status** | Built 2026-12-11 (M11); its QA with Claude Code on a real recording remains. `share`, `update_share` and `get_comments` built with sharing (M12, 2026-12-11); their QA against a live site remains. Requirements in [PRD §5.15](PRD.md#515-agent-tools), decision ADR-52 in [ARCHITECTURE](ARCHITECTURE.md), plan in [ROADMAP M11](ROADMAP.md#m11--agent-tools) |
 | **Branch** | `feat/m11-agent-tools` |
 | **Scope** | A local MCP server that lets coding agents (Claude Code first) read and edit recordings with Pankapture's own tools, live in the editor |
 
@@ -115,10 +115,10 @@ Claude Code ──stdio (MCP, JSON-RPC 2.0)──▶ pankapture-mcp ──Unix s
 | `review_suggestions` | `ids` or `kinds`, `action` (`accept`, `reject`) | AE-7 |
 | `correct_transcript` | `word_ids`, `text` | CAP-2 |
 | `set_captions` | `enabled`, `style?`, `language?` | CAP-1, CAP-3 |
-| `generate_chapters` | | Uses the configured provider; returns chapters (CH-1) |
-| `set_chapters` | `chapters` (`[{ start, title, description? }]`) | Replaces the list |
+| `generate_chapters` | | Transcribes first if needed; the smart-editing provider (or section breaks) suggests chapters, a title and a summary; returns them (CH-1, CH-2) |
+| `set_chapters` | `chapters` (`[{ start, title, description? }]`) | Replaces the list; the first starts at 0; starts less than 1 s apart are refused |
 | `set_metadata` | `title?`, `summary?` | CH-2 |
-| `set_cover` | `time?`, `title?` | CH-4 |
+| `set_cover` | `time?`, `title?` | Returns the cover as a JPEG (CH-4) |
 
 ### Imported media
 
@@ -135,15 +135,15 @@ Claude Code ──stdio (MCP, JSON-RPC 2.0)──▶ pankapture-mcp ──Unix s
 | Tool | Input | Notes |
 |---|---|---|
 | `export` | `format` (`mp4`, `gif`), `preset?` (`sharing`, `high`, …), `resolution?`, `fps?`, `burn_captions?`, `path?` | Returns the file's path (progress). No confirmation (AG-6) |
-| `share` | `access` (`link`, `invited`), `invitees?`, `password?`, `expires?`, `allow_download?`, `allow_comments?` | **Asks the person in the app**, then uploads (progress) and returns the link |
-| `update_share` | the same fields | **Asks the person in the app** |
-| `get_comments` | `id`, `since?` | Comments with edited-timeline times (M12, AG-8) |
+| `share` | `id`, `title?`, `summary?`, `access?` (`link`, `invited`), `invitees?` (names), `allow_download?`, `allow_comments?`, `highest?` (`2160p`, `1440p`, `1080p`) | **Asks the person in the app**, then returns the link as soon as it exists while the versions upload. `invitees` makes it invite-only and returns one personal link per name; nothing is sent to anyone. Passwords are set only in the app, so no secret passes through the agent |
+| `update_share` | `id`, `title?`, `summary?`, `access?`, `allow_download?`, `allow_comments?`, `remove_password?`, `expires_in_days?` (0 removes it) | Changes the page without uploading again. **Asks the person in the app** when who can watch changes (access, password, expiry) |
+| `get_comments` | `id`, `since?` (ISO 8601) | The link, upload progress, and comments in edited seconds; comments on an earlier version say `earlier_version` (AG-8) |
 
 ## 6. Safety
 
 - **Off by default;** Settings ▸ Agents turns it on and says what an agent can do, and that frames and transcripts it reads go to the agent's own model provider.
 - **Stop** in the editor refuses further calls for that recording until resumed.
-- **Sharing always asks:** `share` and `update_share` show a sheet with the video, its access, any invitees and password, and wait. `declined` comes back if the person says no or doesn't answer within 5 minutes.
+- **Sharing always asks:** `share`, and `update_share` when it changes who can watch, show an alert in the editor with the video, its access and any invitees, and wait (the Dock icon bounces). `declined` comes back if the person says no, closes the editor, or doesn't answer within 5 minutes.
 - **No secrets cross the bridge:** tools never return AI keys, the sharing site's token, or file contents other than frames the agent asks for.
 - **Files:** `import_media` reads only the path it's given, after checking it's a regular file the user can read; `export` writes only to the save folder or the path given.
 - **No network listener** and a same-user socket (§2).
@@ -163,7 +163,7 @@ Every step shows in the open editor and can be undone one at a time.
 ## 8. Testing
 
 - **Unit:** the `AgentTools` schemas round-trip; each tool's input checks; the edited-to-source time conversion against `Timeline` (cuts and speed changes).
-- **Editor:** `AgentToolTests` drives `VideoEditorModel.runAgentCall` on a generated recording: each call is exactly one undo step named after the tool; times are edited times and snap at cuts; a refusal changes nothing; Stop refuses until Resume; frames and contact sheets are PNGs; clips land in edited time. `share` waiting for the confirmation is tested with M12.
+- **Editor:** `AgentToolTests` drives `VideoEditorModel.runAgentCall` on a generated recording: each call is exactly one undo step named after the tool; times are edited times and snap at cuts; a refusal changes nothing; Stop refuses until Resume; frames and contact sheets are PNGs; clips land in edited time. `share` and `update_share` are covered by the Sharing suites (client, upload queue) and the package test; the confirmation alert is checked by hand with M12's QA.
 - **Protocol:** a test pipes JSON-RPC into the helper (initialize, `tools/list`, a call) and checks the answers; manual runs with the MCP Inspector.
 
 ## 9. Open points

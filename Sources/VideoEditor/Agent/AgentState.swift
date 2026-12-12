@@ -68,6 +68,8 @@ extension VideoEditorModel {
                 "suggestions": .number(Double((project.autoEdit?.pauses.count ?? 0) + (project.autoEdit?.removals.count ?? 0))),
                 "captions": .bool(project.captions?.isEnabled == true),
             ])
+            .setting("chapters", to: chaptersJSON())
+            .setting("metadata", to: metadataJSON())
             .setting("unsaved_changes", to: .bool(hasUnsavedChanges))
         return AgentToolResult("\(name): \(facts.joined(separator: ", ")).", structured: structured)
     }
@@ -100,6 +102,8 @@ extension VideoEditorModel {
             "captions": project.captions.map(captionsJSON) ?? .null,
             "media": .array(project.media.map(mediaJSON)),
             "clips": .array(project.clips.map(clipJSON)),
+            "chapters": chaptersJSON(),
+            "metadata": metadataJSON(),
             "undo": undoActionName.map(JSONValue.string) ?? (canUndo ? "an edit" : .null),
             "redo": redoActionName.map(JSONValue.string) ?? (canRedo ? "an edit" : .null),
             "unsaved_changes": .bool(hasUnsavedChanges),
@@ -110,6 +114,7 @@ extension VideoEditorModel {
             project.clips.isEmpty ? nil : "\(project.clips.count) clip\(project.clips.count == 1 ? "" : "s")",
             project.autoEdit == nil ? nil : "auto-edit suggestions",
             project.captions?.isEnabled == true ? "captions" : nil,
+            project.chapters.isEmpty ? nil : "\(placedChapters.count) chapters",
         ].compactMap { $0 }
         let summary = "The edit is \(time.duration.clockText) long" + (counts.isEmpty ? ", with no edits yet." : ": \(counts.joined(separator: ", ")).")
         return AgentToolResult(summary, structured: structured)
@@ -193,7 +198,7 @@ extension VideoEditorModel {
     }
 
     /// The word's middle plays in the edit.
-    static func plays(_ word: TranscriptWord, in timeline: Timeline) -> Bool {
+    nonisolated static func plays(_ word: TranscriptWord, in timeline: Timeline) -> Bool {
         timeline.outputTime(forSource: (word.start + word.end) / 2) != nil
     }
 
@@ -204,7 +209,7 @@ extension VideoEditorModel {
     }
 
     /// Words grouped at sentence ends, long silences and cuts.
-    static func sentences(_ words: [TranscriptWord], timeline: Timeline, includeRemoved: Bool) -> [Sentence] {
+    nonisolated static func sentences(_ words: [TranscriptWord], timeline: Timeline, includeRemoved: Bool) -> [Sentence] {
         var sentences: [Sentence] = []
         var start: Int?
         func close(_ end: Int) {

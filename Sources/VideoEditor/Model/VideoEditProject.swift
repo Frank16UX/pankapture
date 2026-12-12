@@ -256,6 +256,10 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
     public var media: [MediaItem]
     /// Where imported media cover the recording (PRD MD-2, MD-3).
     public var clips: [MediaClip]
+    /// The video's parts (PRD CH-1, ADR-53), sorted by start.
+    public var chapters: [Chapter]
+    /// Title, summary and cover (CH-2, CH-4); `nil` until someone sets one.
+    public var metadata: VideoMetadata?
 
     public init(
         sourceURL: URL,
@@ -276,7 +280,9 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         captions: CaptionSettings? = nil,
         voice: VoiceProcessing? = nil,
         media: [MediaItem] = [],
-        clips: [MediaClip] = []
+        clips: [MediaClip] = [],
+        chapters: [Chapter] = [],
+        metadata: VideoMetadata? = nil
     ) {
         self.version = Self.currentVersion
         self.sourceURL = sourceURL
@@ -298,12 +304,14 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         self.voice = voice
         self.media = media
         self.clips = clips
+        self.chapters = chapters
+        self.metadata = metadata
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, sourceURL, sourceDuration, trim, cuts, zooms, speedSegments, background, trackVolumes
         case zoomFillsFrame, splits, camera, cameraLayouts, autoEdit, transcript, captions, voice, zoomSettings
-        case media, clips
+        case media, clips, chapters, metadata
     }
 
     /// Keys added after version 1 are optional, so older saved projects open.
@@ -329,6 +337,8 @@ public struct VideoEditProject: Codable, Hashable, Sendable {
         voice = try container.decodeIfPresent(VoiceProcessing.self, forKey: .voice)
         media = try container.decodeIfPresent([MediaItem].self, forKey: .media) ?? []
         clips = try container.decodeIfPresent([MediaClip].self, forKey: .clips) ?? []
+        chapters = try container.decodeIfPresent([Chapter].self, forKey: .chapters) ?? []
+        metadata = try container.decodeIfPresent(VideoMetadata.self, forKey: .metadata)
     }
 
     /// The user's cuts plus auto-edit's enabled ones: what the timeline

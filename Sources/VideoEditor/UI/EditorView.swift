@@ -30,6 +30,7 @@ struct EditorView: View {
                 PreviewArea(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .bottom) { ExportStatusView(model: model) }
+                    .overlay(alignment: .bottom) { ShareStatusView(model: model) }
                     .overlay(alignment: .top) { AgentIndicator(model: model) }
                     // Dropped media cover the recording from the playhead (MD-1).
                     .dropDestination(for: URL.self) { urls, _ in
@@ -50,6 +51,15 @@ struct EditorView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet(model: model)
+        }
+        .alert(model.agentShareRequest?.title ?? "", isPresented: Binding(
+            get: { model.agentShareRequest != nil },
+            set: { if !$0 { model.answerAgentShareRequest(false) } }
+        ), presenting: model.agentShareRequest) { request in
+            Button(request.confirm) { model.answerAgentShareRequest(true) }
+            Button("Don't Allow", role: .cancel) { model.answerAgentShareRequest(false) }
+        } message: { request in
+            Text(request.message)
         }
         .onAppear { model.editorDidAppear() }
         .alert("Couldn't Save the Edits", isPresented: Binding(
@@ -93,9 +103,12 @@ struct EditorView: View {
                 .help("Save Edits — ⌘S")
         }
         ToolbarItem(placement: .primaryAction) {
-            Button("Export…", systemImage: "square.and.arrow.up") { model.isShowingExportSheet = true }
-                .disabled(model.media == nil || model.isExporting)
-                .help("Export MP4 or GIF — ⌘E")
+            Button("Export…", systemImage: "square.and.arrow.up") {
+                model.exportTarget = .file
+                model.isShowingExportSheet = true
+            }
+            .disabled(model.media == nil || model.isExporting)
+            .help("Export MP4 or GIF, or Publish to Your Site — ⌘E")
         }
     }
 }

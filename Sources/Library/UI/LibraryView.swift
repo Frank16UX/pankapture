@@ -48,6 +48,28 @@ struct LibraryView: View {
                 : "This can't be undone.")
         }
         .confirmationDialog(
+            "Stop sharing “\(model.stopSharingRequest?.displayName ?? "")”?",
+            isPresented: Binding(
+                get: { model.stopSharingRequest != nil },
+                set: { if !$0 { model.stopSharingRequest = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: model.stopSharingRequest
+        ) { item in
+            Button("Delete from Site", role: .destructive) { model.confirmStopSharing(item) }
+            Button("Cancel", role: .cancel) { model.stopSharingRequest = nil }
+        } message: { _ in
+            Text("The video, its link and its comments are deleted from your site. The recording on this Mac stays.")
+        }
+        .alert("Couldn't Stop Publishing", isPresented: Binding(
+            get: { model.sharingError != nil },
+            set: { if !$0 { model.sharingError = nil } }
+        )) {
+            Button("OK") { model.sharingError = nil }
+        } message: {
+            Text(model.sharingError ?? "")
+        }
+        .confirmationDialog(
             "Delete the folder “\(model.folderDeletionRequest?.name ?? "")”?",
             isPresented: Binding(
                 get: { model.folderDeletionRequest != nil },
@@ -364,6 +386,16 @@ private struct ItemContextMenu: View {
             }
             if !model.tags.isEmpty { Divider() }
             Button("Add Tag…") { model.beginAddTag(targets) }
+        }
+        if let item = targets.first, targets.count == 1, item.kind == .recording {
+            Divider()
+            if model.shareRecord(for: item) != nil {
+                Button("Copy Link") { model.copyShareLink(item) }
+                Button("Open on Site") { model.openShareLink(item) }
+                Button("Update Published Video…") { model.updatePublished(item) }
+                    .disabled(item.isExportMissing)
+                Button("Stop Publishing…", role: .destructive) { model.stopSharingRequest = item }
+            }
         }
         Divider()
         Button("Copy") { model.copy(targets) }

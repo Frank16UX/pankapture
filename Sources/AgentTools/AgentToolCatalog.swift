@@ -355,6 +355,33 @@ public enum AgentToolCatalog {
                       ("position", Schema.choice(["bottom", "top"], "Where they show.")),
                       ("size", Schema.choice(["small", "medium", "large"], "Text size.")),
                   ], required: ["id", "enabled"])),
+        AgentTool(name: "generate_chapters", title: "Generate Chapters",
+                  description: "Suggests chapters, a title and a summary from the transcript (transcribing it first if needed) and replaces the chapters. Uses the provider set for smart editing, which gets only the transcript's text; without one, section breaks suggest untitled chapters.",
+                  kind: .edit, inputSchema: Schema.object([("id", Schema.id)], required: ["id"])),
+        AgentTool(name: "set_chapters", title: "Set Chapters",
+                  description: "Replaces the chapters. The first one always starts at 0; an empty list removes them all. Exports and shared videos show them.",
+                  kind: .edit, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("chapters", Schema.array(Schema.object([
+                          ("start", Schema.number("Seconds on the edited timeline.", minimum: 0)),
+                          ("title", Schema.string("A short title, 2 to 6 words.")),
+                          ("description", Schema.string("One line about what happens in it.")),
+                      ], required: ["start", "title"]), "The chapters, in any order.")),
+                  ], required: ["id", "chapters"])),
+        AgentTool(name: "set_metadata", title: "Set Title and Summary",
+                  description: "The video's title and summary, shown on its cover and its shared page.",
+                  kind: .edit, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("title", Schema.string("At most 90 characters.")),
+                      ("summary", Schema.string("One to three sentences.")),
+                  ], required: ["id"])),
+        AgentTool(name: "set_cover", title: "Set Cover",
+                  description: "The cover: a frame of the edited video under the title, date and duration, used as the shared video's poster and link preview. Without arguments, returns the current cover as a picture.",
+                  kind: .edit, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("time", Schema.number("The frame to use, in edited seconds.", minimum: 0)),
+                      ("title", Schema.string("The video's title, which the cover shows.")),
+                  ], required: ["id"])),
     ]
 
     // MARK: Imported media
@@ -420,5 +447,34 @@ public enum AgentToolCatalog {
                       ("burn_captions", Schema.boolean("Draw captions into the video (default: the project's setting).")),
                       ("path", Schema.string("Absolute path of the file to write.")),
                   ], required: ["id", "format"])),
+        AgentTool(name: "share", title: "Publish to Site",
+                  description: "Uploads the edited video to the owner's sharing site, or replaces it at the same link if it's already shared. The app first asks the person to confirm, saying what will be shared and with whom; this waits for the answer. Returns the link as soon as it exists; the versions keep uploading (see get_comments for progress).",
+                  kind: .output, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("title", Schema.string("The page's title (default: the video's title).")),
+                      ("summary", Schema.string("One to three sentences (default: the video's summary).")),
+                      ("access", Schema.choice(["link", "invited"], "link: anyone with the link; invited: only people with a personal link (default: Settings ▸ Sharing).")),
+                      ("allow_download", Schema.boolean("Offer the 1080p MP4 for download.")),
+                      ("allow_comments", Schema.boolean("Let viewers comment.")),
+                      ("highest", Schema.choice(["2160p", "1440p", "1080p"], "The largest version to make.")),
+                      ("invitees", Schema.array(Schema.string("A person's name."), "Makes the video invite-only and returns a personal link for each name; nothing is sent to them.")),
+                  ], required: ["id"])),
+        AgentTool(name: "update_share", title: "Update Published Video",
+                  description: "Changes a shared video's title, summary or who can watch, without uploading again. Changing who can watch asks the person to confirm first.",
+                  kind: .output, inputSchema: Schema.object([
+                      ("id", Schema.id),
+                      ("title", Schema.string("The page's title.")),
+                      ("summary", Schema.string("One to three sentences.")),
+                      ("access", Schema.choice(["link", "invited"], "link: anyone with the link; invited: only people with a personal link.")),
+                      ("allow_download", Schema.boolean("Offer the 1080p MP4 for download.")),
+                      ("allow_comments", Schema.boolean("Let viewers comment.")),
+                      ("remove_password", Schema.boolean("Remove the video's password.")),
+                      ("expires_in_days", Schema.integer("Days until the link stops working; 0 removes the expiry.", minimum: 0, maximum: 3650)),
+                  ], required: ["id"])),
+        AgentTool(name: "get_comments", title: "Get Comments",
+                  description: "The shared video's link, upload progress and viewers' comments, each pinned to a moment in edited seconds (comments on an earlier version say so). Use them to fix the edit, then share again.",
+                  kind: .read, inputSchema: Schema.object([
+                      ("id", Schema.id), ("since", Schema.string("Only comments after this ISO 8601 time.")),
+                  ], required: ["id"])),
     ]
 }

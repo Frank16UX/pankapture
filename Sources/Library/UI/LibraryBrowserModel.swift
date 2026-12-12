@@ -2,6 +2,7 @@ import AppCore
 import AppKit
 import DesignSystem
 import Observation
+import Sharing
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -133,6 +134,11 @@ final class LibraryBrowserModel {
     @ObservationIgnored private var lastQueryText: String?
     @ObservationIgnored var onReEditScreenshot: ((LibraryScreenshot) -> Void)?
     @ObservationIgnored var onOpenRecording: ((URL) -> Void)?
+    /// Opens a published recording's Export sheet, set to publish, to update it (SH-5).
+    @ObservationIgnored var onShareRecording: ((URL) -> Void)?
+    /// A recording to stop sharing, waiting for confirmation (SH-6).
+    var stopSharingRequest: CaptureSnapshot?
+    var sharingError: String?
     @ObservationIgnored var onQuickLook: (([URL]) -> Void)?
     @ObservationIgnored var onSelectionFilesChanged: (([URL]) -> Void)?
 
@@ -342,6 +348,40 @@ final class LibraryBrowserModel {
         case .screenshot: return item.isReEditable && onReEditScreenshot != nil
         case .recording: return item.isReEditable && onOpenRecording != nil
         case .gif: return false
+        }
+    }
+
+    // MARK: Sharing (SH-6)
+
+    func shareRecord(for item: CaptureSnapshot) -> ShareRecord? {
+        guard item.kind == .recording, let url = item.exportURL else { return nil }
+        return ShareCenter.shared.record(for: url)
+    }
+
+    func updatePublished(_ item: CaptureSnapshot) {
+        if let url = item.exportURL, !item.isExportMissing { onShareRecording?(url) }
+    }
+
+    func copyShareLink(_ item: CaptureSnapshot) {
+        guard let url = shareRecord(for: item)?.url else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+    }
+
+    func openShareLink(_ item: CaptureSnapshot) {
+        if let url = shareRecord(for: item)?.url { NSWorkspace.shared.open(url) }
+    }
+
+    /// Deletes the video from the site; the recording stays on this Mac.
+    func confirmStopSharing(_ item: CaptureSnapshot) {
+        stopSharingRequest = nil
+        guard let url = item.exportURL else { return }
+        Task {
+            do {
+                try await ShareCenter.shared.stopSharing(recording: url)
+            } catch {
+                sharingError = error.localizedDescription
+            }
         }
     }
 
