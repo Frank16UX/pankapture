@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "unauthorized",
+    "message": "Sign in from the app first (missing or malformed device token)."
+  }
+}

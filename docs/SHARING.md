@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Proposed 2026-12-11. Requirements in [PRD §5.16–5.17](PRD.md#516-chapters-and-sharing-in-the-app), decisions ADR-53–ADR-55 in [ARCHITECTURE](ARCHITECTURE.md), plan in [ROADMAP M12](ROADMAP.md#m12--chapters-and-sharing) |
-| **Branch** | `feat/v2-media-agents-sharing` (planning); M12 gets its own branch |
+| **Status** | App side built 2026-12-11 (M12); the site runs locally. Deploying it (Cloudflare and Neon accounts), the encode benchmark (§9) and QA remain. Requirements in [PRD §5.16–5.17](PRD.md#516-chapters-and-sharing-in-the-app), decisions ADR-53–ADR-55 in [ARCHITECTURE](ARCHITECTURE.md), plan in [ROADMAP M12](ROADMAP.md#m12--chapters-and-sharing) |
+| **Branch** | `feat/m12-sharing` |
 | **Scope** | Owner-only video sharing: the Mac prepares and uploads; a small site on the owner's Cloudflare account serves an adaptive player with chapters, captions and comments |
 
 The PRD says *what*; this document says *how*. Prices and limits were checked in December 2026 and change; re-check them before building.
@@ -96,6 +96,13 @@ All versions use H.264 High, a peak bitrate of twice the average, and 96 kbps AA
 - **Time:** encoding every version of a 4K60 recording pushes about 880 megapixels a second through the encoder, against roughly 500 for one 4K60 stream. On an M1, expect one to two times the recording's length; an M4 Pro should be well under it. This is to measure before M12 (§9).
 - **Disk:** the queue needs about the ladder's size free. Files are deleted once their upload is confirmed.
 
+**As built:**
+- **Scaling:** a `VTPixelTransferSession` per version scales each composited frame into its encoder's pixel buffer pool, not Core Image.
+- **Segmenting:** with a numeric `preferredOutputSegmentInterval`, `AVAssetWriter` refuses passthrough video in HLS mode (error -11875). The writer's interval is `.indefinite` instead. The encoder calls `flushSegment()` once video and sound have both reached the next 6 s boundary, so each segment starts on the forced keyframe.
+- **Sound:** the composition's mix is encoded to AAC once, to a temporary file, and passed through to every version's writer.
+- **Files:** the package is written to `Uploads/<video>/package/`, with one folder per version (`1080p/init.mp4`, `1080p/00000.m4s` and so on, plus `index.m3u8`). The rest sits beside them: `previews/`, `captions/<lang>.vtt` (only when captions aren't burned into the video), `chapters.vtt`, `chapters.json`, `transcript.json`, `cover.jpg` and `download.mp4`.
+- **Peaks:** each version's `BANDWIDTH` is its largest segment's bitrate, and `AVERAGE-BANDWIDTH` its mean, both measured from the files. The encoder caps each second at twice the average.
+
 ## 5. Upload
 
 1. **Create:** the app calls `POST /api/v1/videos` with the title, summary, duration, size and access settings. It gets back the video's ID, its slug and the link, and copies the link (SH-3).
@@ -103,6 +110,8 @@ All versions use H.264 High, a peak bitrate of twice the average, and 96 kbps AA
 3. **Upload in order:** cover, captions, chapters and transcript first; then 1080p segment by segment as they're encoded; then the other versions from the top down; then previews and the download MP4. Up to 4 parallel PUTs, with retries and exponential backoff. The manifest in `Uploads/<video>/state.json` records what's done, so the queue resumes after a dropped connection or a relaunch.
 4. **Complete:** `POST /api/v1/videos/:id/versions/:v/complete` with the uploaded paths. The server checks each object's size in R2. A version becomes ready when all its files are in. The video version becomes **active** when its 1080p version (or its largest version at or below 1080p) is ready.
 5. **Update in place (SH-5):** sharing again makes version `v+1` under a new prefix. Viewers switch to it when it becomes active; the old prefix is deleted an hour later. Comments keep their times and the version they were written on.
+
+**As built:** the link is created and copied before encoding starts. Uploads start once the whole package is encoded, though, not segment by segment, because the manifest needs every file's SHA-256. The order is then metadata, the primary version, the other versions from the top down, previews, and the download. Each finished group is confirmed with `complete`, and files the server rejects go up again. `state.json` is saved every 25 files. On launch, `ShareCenter.resumeUploads()` restarts the queue and first confirms files that were sent but not yet reported. Share records live in `shares.json` (ARCHITECTURE ADR-54).
 
 ## 6. API (owner's app, `Authorization: Bearer <device token>`)
 
@@ -176,14 +185,24 @@ R2 layout: `videos/<videoId>/<version>/{1080p/init.mp4, 1080p/00001.m4s, 1080p/i
 **Owner setup (once):**
 1. **Cloudflare:** subscribe to Workers Paid. Create the R2 bucket `pankapture-media` (private) and an R2 API token with read and write access to that bucket only.
 2. **Neon:** create a project and copy its connection string.
-3. **Secrets:** `cd web && pnpm install`, then `wrangler secret put` for each of `DATABASE_URL`, `BETTER_AUTH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `MEDIA_COOKIE_SECRET`.
+3. **Secrets:** `cd web && pnpm install`, then `wrangler secret put` for each of `DATABASE_URL`, `BETTER_AUTH_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `MEDIA_COOKIE_SECRET`.
 4. **Database and owner:** `pnpm db:migrate`, then `pnpm owner:create`.
-5. **Deploy:** `pnpm deploy`. The site is at `https://<worker>.<account>.workers.dev`.
+5. **Deploy:** `pnpm run deploy` (plain `pnpm deploy` is pnpm's own command). The site is at `https://<worker>.<account>.workers.dev`.
 6. **In the app:** Settings ▸ Sharing, enter the address, and sign in.
 
 **Continuous deployment:**
 - `web.yml` deploys from `main` with a Cloudflare API token kept in a `web` environment limited to `main`.
 - Migrations run before the deploy.
+- The deploy job runs only when the repository variable `WEB_DEPLOY_ENABLED` is `true`, so merges before the accounts exist neither deploy nor fail. Pull requests that touch `web/**` get install, typecheck, lint, test and build.
+
+**As built (site, M12):** `web/README.md` lists every difference from this document. The main ones:
+- **Personal links:** each token is derived from the invite's ID with a server key and stored only as a hash.
+- **Rate limits** (passwords, comments, device and owner sign-in) live in Postgres, because Worker instances share no memory.
+- **Comment polls:** `serverTime` runs 10 seconds behind the clock, and a page holds only comments up to it, so each comment arrives exactly once.
+- **Older versions:** the watch session accepts a version, so a page already playing an older version keeps it until that version's files are deleted.
+- **Styles:** the CSP allows inline styles, which the player needs; scripts stay nonce-only.
+- **Player library:** Vidstack gets security fixes only until January 2028, so a move to another player is due before then.
+- **Contract:** the fixtures in `web/test/fixtures/api/` are checked against the server by the site's tests and against `SharingClient` by the app's `ContractFixtureTests`.
 
 **Operations:**
 - **Backups:** Neon's restore window covers the database. R2 holds only what the Mac can upload again.

@@ -1,0 +1,23 @@
+{
+  "video": {
+    "id": "6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f",
+    "slug": "Xb7pQ2mK9d",
+    "url": "https://share.example.com/v/Xb7pQ2mK9d",
+    "title": "Quarterly demo",
+    "summary": "What shipped this quarter.",
+    "duration": 95.5,
+    "width": 1920,
+    "height": 1080,
+    "access": "link",
+    "hasPassword": false,
+    "expiresAt": null,
+    "allowDownload": false,
+    "allowComments": true,
+    "status": "processing",
+    "activeVersion": null,
+    "latestVersion": null,
+    "chapters": [],
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "updatedAt": "2026-12-01T12:00:00.000Z"
+  }
+}

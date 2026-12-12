@@ -1,0 +1,22 @@
+# Copy to .dev.vars for local overrides (never commit .dev.vars).
+# Locally every variable is optional: without DATABASE_URL the site uses PGlite
+# in .data/, without R2 keys uploads go through the local upload route, and
+# development secrets are generated once into .data/dev-secrets.json.
+# In production, set each one with `wrangler secret put <NAME>`.
+
+# Neon connection string (production database).
+DATABASE_URL=
+
+# Session signing for the owner's sign-in (32+ random characters).
+BETTER_AUTH_SECRET=
+
+# Signs media cookies, viewer cookies, invite links and local upload URLs (32+ random characters).
+MEDIA_COOKIE_SECRET=
+
+# R2 S3 API access for presigned uploads (an R2 token limited to the bucket).
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+
+# Optional: the site's public address, used in links (defaults to the request's origin).
+SITE_URL=

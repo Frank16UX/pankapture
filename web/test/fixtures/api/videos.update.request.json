@@ -1,0 +1,11 @@
+{
+  "title": "Quarterly demo (final)",
+  "chapters": [
+    { "start": 0, "title": "Intro", "description": "" },
+    { "start": 42.5, "title": "Roadmap", "description": "What comes next." }
+  ],
+  "access": "invited",
+  "password": "open sesame",
+  "expiresAt": "2027-01-31T23:59:59.000Z",
+  "allowDownload": true
+}
