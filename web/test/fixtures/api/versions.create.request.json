@@ -1,0 +1,24 @@
+{
+  "renditions": [
+    {
+      "name": "1080p",
+      "width": 1920,
+      "height": 1080,
+      "frameRate": 30,
+      "bandwidth": 3700000,
+      "averageBandwidth": 2600000,
+      "codecs": "avc1.640028,mp4a.40.2",
+      "playlist": "1080p/index.m3u8",
+      "segments": 1
+    }
+  ],
+  "captions": [{ "language": "en", "label": "English", "path": "captions/en.vtt" }],
+  "chapters": [{ "start": 0, "title": "Intro", "description": "" }],
+  "files": [
+    { "path": "1080p/index.m3u8", "size": 212, "sha256": "8ce7b2a1ea0fb191d176d321c78f245970be0a916cece5cd7512fa3b7eb9fcaa" },
+    { "path": "1080p/init.mp4", "size": 1024, "sha256": "92c8c6cc374dcd7fb4d4fb771c340824d0ae2370391df9fbca479cc807804f10" },
+    { "path": "1080p/00001.m4s", "size": 4096, "sha256": "bfee8c45509044e2067647c0e5a9c8a8baee9fb9eebdad7da9b7590dfad99eaa" },
+    { "path": "captions/en.vtt", "size": 64, "sha256": "fb31fdf65ff9b23aca85bfcf727035de301eafdad6dd89a68cd4264d4511f6c3" },
+    { "path": "cover.jpg", "size": 2048, "sha256": "1ceec35c4955efc6c98a9a2a3cf83900a16ed0ded993caa273391d68fcb6c883" }
+  ]
+}

@@ -1,0 +1,6 @@
+# The site is its own pnpm workspace (ADR-55), separate from the Swift app.
+allowBuilds:
+  esbuild: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@opennextjs/cloudflare@1.21.0'

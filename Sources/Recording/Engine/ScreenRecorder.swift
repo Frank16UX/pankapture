@@ -65,8 +65,7 @@ public final class ScreenRecorder {
     @ObservationIgnored private var setup: StreamSetup?
     @ObservationIgnored private var timeline = PauseTimeline()
     @ObservationIgnored private var startHostTime: CMTime = .zero
-    @ObservationIgnored private var clicks: [LoggedClick] = []
-    @ObservationIgnored private var clickMonitors: [Any] = []
+    @ObservationIgnored private var activityLogger: ActivityLogger?
     @ObservationIgnored private var tickTimer: Timer?
     @ObservationIgnored private var filterRefreshTimer: Timer?
     @ObservationIgnored private var countdown: CountdownOverlay?
@@ -76,12 +75,6 @@ public final class ScreenRecorder {
     @ObservationIgnored public var cameraSource: RecordingCameraSource?
     /// Where the camera bubble is, read when the recording is finalized.
     @ObservationIgnored public var cameraLayoutProvider: (() -> RecordingSidecar.Camera?)?
-
-    private struct LoggedClick {
-        var hostTime: CMTime
-        var location: CGPoint
-        var isRightClick: Bool
-    }
 
     public init(
         inProgressDirectory: URL = AppPaths.recordingsInProgress,
@@ -220,7 +213,6 @@ public final class ScreenRecorder {
         activeRecordingID = manifest.id
         timeline = PauseTimeline()
         startHostTime = .hostNow
-        clicks = []
         elapsed = 0
         microphoneLevel = 0
         isMicrophoneMuted = false
@@ -228,7 +220,7 @@ public final class ScreenRecorder {
         signpostState = Log.signposter.beginInterval("Recording")
 
         startTicking()
-        startClickLogging()
+        startActivityLogging()
         capturedOwnWindows = OwnWindows.capturableIDs()
         if config.source.displayID != nil { startFilterRefresh() }
         Log.recording.info("Recording started: \(Int(setup.outputSize.width))×\(Int(setup.outputSize.height))")
@@ -322,7 +314,7 @@ public final class ScreenRecorder {
         state = .finishing
         let stream = self.stream
         let pendingCommands = writerCommands
-        let loggedClicks = clicks
+        let activity = activityLogger?.log ?? ActivityLogger.Log()
         let clickTimeline = timeline
         // Before the bubble is hidden: it may have moved while recording.
         let cameraLayout = cameraLayoutProvider?()
@@ -365,20 +357,21 @@ public final class ScreenRecorder {
         }
 
         let sessionStart = await writer.sessionStartTime ?? startHostTime
-        let sidecarClicks: [RecordingSidecar.Click] = loggedClicks.compactMap { click in
-            guard let output = clickTimeline.outputTime(for: click.hostTime),
-                  let start = clickTimeline.outputTime(for: sessionStart) else { return nil }
-            let time = (output - start).seconds
-            guard time >= 0, time <= summary.duration else { return nil }
-            return RecordingSidecar.Click(time: time, location: click.location, isRightClick: click.isRightClick)
-        }
-        let sidecar = RecordingSidecar(
-            videoSize: summary.videoSize, duration: summary.duration, clicks: sidecarClicks,
+        let sidecar = Self.makeSidecar(
+            from: activity, timeline: clickTimeline, sessionStart: sessionStart,
+            videoSize: summary.videoSize, duration: summary.duration,
             camera: hasCameraTrack ? cameraLayout : nil
         )
         do { try sidecar.save(for: finalURL) } catch {
             Log.recording.error("Sidecar save failed: \(error.localizedDescription, privacy: .public)")
         }
+        let pointer = Self.makePointerPath(from: activity, timeline: clickTimeline, sessionStart: sessionStart, duration: summary.duration)
+        if !pointer.isEmpty {
+            do { try pointer.save(for: finalURL) } catch {
+                Log.recording.error("Pointer path save failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        let sidecarClicks = sidecar.clicks
 
         let size = (try? fm.attributesOfItem(atPath: finalURL.path)[.size] as? Int64) ?? 0
         Log.recording.info("Saved \(finalURL.lastPathComponent, privacy: .public)")
@@ -408,8 +401,8 @@ public final class ScreenRecorder {
         tickTimer = nil
         filterRefreshTimer?.invalidate()
         filterRefreshTimer = nil
-        for monitor in clickMonitors { NSEvent.removeMonitor(monitor) }
-        clickMonitors = []
+        activityLogger?.stop()
+        activityLogger = nil
         if let signpostState { Log.signposter.endInterval("Recording", signpostState) }
         signpostState = nil
         stream = nil
@@ -442,34 +435,77 @@ public final class ScreenRecorder {
         elapsed = timeline.elapsedSeconds(from: startHostTime, to: .hostNow)
     }
 
-    /// Logs every click (independent of click highlighting) so the editor can
-    /// auto-zoom (VE-5). Locations are normalized to the recorded frame.
-    private func startClickLogging() {
-        let handler: (NSEvent) -> Void = { [weak self] event in
-            MainActor.assumeIsolated { self?.logClick(isRight: event.type == .rightMouseDown) }
-        }
-        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handler) {
-            clickMonitors.append(global)
-        }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
-            handler(event)
-            return event
-        }) {
-            clickMonitors.append(local)
-        }
+    /// Logs clicks (independent of click highlighting), the pointer path,
+    /// typing, scrolls, drags, and app switches for auto-zoom (VE-5, REC-16).
+    /// Locations are normalized to the recorded frame.
+    private func startActivityLogging() {
+        let logger = ActivityLogger(
+            capturedFrame: { [weak self] in
+                guard let self, let config = self.configuration else { return nil }
+                return ScreenGeometry.capturedFrame(for: config.source, sourceRect: self.setup?.sourceRect)
+            },
+            isRecording: { [weak self] in self?.state == .recording }
+        )
+        logger.start()
+        activityLogger = logger
     }
 
-    private func logClick(isRight: Bool) {
-        guard state == .recording, let config = configuration else { return }
-        let hostTime = CMTime.hostNow
-        guard let frame = ScreenGeometry.capturedFrame(for: config.source, sourceRect: setup?.sourceRect),
-              let location = RecordingGeometry.normalizedLocation(
-                ofAppKitPoint: NSEvent.mouseLocation,
-                inQuartzFrame: frame,
-                primaryDisplayHeight: ScreenGeometry.primaryDisplayHeight
-              ) else { return }
-        clicks.append(LoggedClick(hostTime: hostTime, location: location, isRightClick: isRight))
+    /// The sidecar for a finished recording: every logged event converted to
+    /// output seconds (pauses removed), dropping what fell outside the video.
+    static func makeSidecar(
+        from log: ActivityLogger.Log,
+        timeline: PauseTimeline,
+        sessionStart: CMTime,
+        videoSize: CGSize,
+        duration: Double,
+        camera: RecordingSidecar.Camera?
+    ) -> RecordingSidecar {
+        let seconds = outputSeconds(timeline: timeline, sessionStart: sessionStart, duration: duration)
+        let clicks: [RecordingSidecar.Click] = log.clicks.compactMap { click in
+            guard let time = seconds(click.hostTime) else { return nil }
+            return RecordingSidecar.Click(
+                time: time, location: click.location, isRightClick: click.isRightClick,
+                context: click.context, raisedWindow: click.raisedWindow
+            )
+        }
+        let switches = log.appSwitches.compactMap { entry in
+            seconds(entry.time).map { RecordingSidecar.AppSwitch(time: $0, bundleID: entry.bundleID) }
+        }
+        let scrolls = log.scrolls.compactMap { entry in
+            seconds(entry.time).map { ActivityAssembler.ScrollEvent(time: $0, location: entry.location, distance: entry.distance) }
+        }
+        let drags: [RecordingSidecar.Drag] = log.drags.compactMap { drag in
+            guard let start = seconds(drag.start), let end = seconds(drag.end) else { return nil }
+            return RecordingSidecar.Drag(start: start, end: end, from: drag.from, to: drag.to, bounds: drag.bounds)
+        }
+        return RecordingSidecar(
+            videoSize: videoSize,
+            duration: duration,
+            clicks: ActivityAssembler.markingAppSwitches(clicks, switches: switches),
+            camera: camera,
+            typing: ActivityAssembler.typingRuns(keyTimes: log.keys.compactMap(seconds)),
+            scrolls: ActivityAssembler.scrollRuns(scrolls),
+            drags: drags,
+            appSwitches: switches
+        )
+    }
+
+    static func makePointerPath(from log: ActivityLogger.Log, timeline: PauseTimeline, sessionStart: CMTime, duration: Double) -> PointerPath {
+        let seconds = outputSeconds(timeline: timeline, sessionStart: sessionStart, duration: duration)
+        return PointerPath(samples: log.pointer.compactMap { entry in
+            seconds(entry.time).map { PointerPath.Sample(time: $0, location: entry.location) }
+        })
+    }
+
+    /// Host time → seconds into the saved video, or `nil` while paused or
+    /// outside it.
+    private static func outputSeconds(timeline: PauseTimeline, sessionStart: CMTime, duration: Double) -> (CMTime) -> Double? {
+        let start = timeline.outputTime(for: sessionStart)
+        return { hostTime in
+            guard let start, let output = timeline.outputTime(for: hostTime) else { return nil }
+            let time = (output - start).seconds
+            return time >= 0 && time <= duration ? time : nil
+        }
     }
 
     /// While desktop icons are hidden, Finder is excluded wholesale and its

@@ -90,7 +90,7 @@ struct LaneBlock: Equatable {
 /// Hides what a zoomed lane draws past its ends. Unzoomed, `pad` leaves
 /// room for grips that stick out at the ends; zoomed, items are cut
 /// cleanly at the lane's edge.
-private struct LaneMask: View {
+struct LaneMask: View {
     let scale: TimelineScale
     var pad: CGFloat = 8
 
@@ -116,19 +116,29 @@ struct TimelineView: View {
     static let filmstripHeight: CGFloat = 56
     static let zoomLaneHeight: CGFloat = 30
     static let cameraLaneHeight: CGFloat = 30
+    static let mediaLaneHeight: CGFloat = 30
     static let audioLaneHeight: CGFloat = 34
     static let autoEditLaneHeight: CGFloat = 22
     static let scrollerHeight: CGFloat = 8
 
-    private var hasCameraLane: Bool { model.media?.camera != nil }
+    private var hasCameraLane: Bool { model.media?.camera != nil || model.project.hasCameraClips }
+    /// Imported clips' lanes (MD-2): screen and full-frame clips once
+    /// anything is imported; camera clips once there are some.
+    private var mediaLanes: [MediaClip.Lane] {
+        var lanes: [MediaClip.Lane] = []
+        if !model.project.media.isEmpty { lanes.append(.main) }
+        if model.project.hasCameraClips { lanes.append(.camera) }
+        return lanes
+    }
 
     private var totalHeight: CGFloat {
         let audio = CGFloat(model.visibleAudioTracks.count)
         let autoEdit: CGFloat = model.project.autoEdit == nil ? 0 : 1
         let camera: CGFloat = hasCameraLane ? 1 : 0
+        let media = CGFloat(mediaLanes.count)
         let lanes = Self.rulerHeight + Self.filmstripHeight + Self.zoomLaneHeight + audio * Self.audioLaneHeight
-            + autoEdit * Self.autoEditLaneHeight + camera * Self.cameraLaneHeight + Self.scrollerHeight
-        return lanes + PK.Spacing.xs * (3 + audio + autoEdit + camera)
+            + autoEdit * Self.autoEditLaneHeight + camera * Self.cameraLaneHeight + media * Self.mediaLaneHeight + Self.scrollerHeight
+        return lanes + PK.Spacing.xs * (3 + audio + autoEdit + camera + media)
     }
 
     var body: some View {
@@ -152,6 +162,10 @@ struct TimelineView: View {
                     CameraLayoutLane(model: model, scale: scale)
                         .frame(height: Self.cameraLaneHeight)
                 }
+                ForEach(mediaLanes, id: \.self) { lane in
+                    MediaLane(model: model, scale: scale, lane: lane)
+                        .frame(height: Self.mediaLaneHeight)
+                }
                 ForEach(model.visibleAudioTracks) { track in
                     WaveformLane(model: model, scale: scale, track: track)
                         .frame(height: Self.audioLaneHeight)
@@ -166,6 +180,11 @@ struct TimelineView: View {
             }
             .coordinateSpace(.named(Self.space))
             .clipped()
+            // Movies, pictures and GIFs dropped here are placed where they land (MD-1, MD-2).
+            .dropDestination(for: URL.self) { urls, location in
+                model.importMedia(urls, placeAt: scale.time(location.x))
+                return true
+            }
             .background {
                 ScrollWheelCatcher { event, x in handleScroll(event, x: x, scale: scale) }
             }
@@ -348,6 +367,21 @@ private struct RulerLane: View {
                     context.fill(Path(CGRect(x: mx - 0.5, y: size.height - 3, width: 1, height: 3)), with: .style(.tertiary))
                 }
                 time += step
+            }
+            // Chapters (CH-1): a flag where each one starts, after cuts.
+            let timeline = model.timeline
+            for chapter in model.placedChapters {
+                let source = timeline.sourceTime(forOutput: chapter.start)
+                guard source >= scale.start, source <= scale.end else { continue }
+                let x = scale.x(source)
+                let tint = model.selectedChapterID == chapter.id ? Color.accentColor : Color.accentColor.opacity(0.65)
+                var flag = Path()
+                flag.move(to: CGPoint(x: x, y: 0))
+                flag.addLine(to: CGPoint(x: x + 7, y: 0))
+                flag.addLine(to: CGPoint(x: x, y: 7))
+                flag.closeSubpath()
+                context.fill(flag, with: .color(tint))
+                context.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(tint.opacity(0.6)))
             }
             // Speed changes (VE-11).
             for segment in model.project.speedSegments where segment.range.end >= scale.start && segment.range.start <= scale.end {
@@ -825,12 +859,14 @@ private struct ZoomLane: View {
         let isSelected = model.selectedZoomID == zoom.id
         let isActive = isSelected || hoveredZoomID == zoom.id
         let shown = scale.block(zoom.range, minimumWidth: EdgeHandle.width * 2)
+        let icon = !zoom.isEnabled ? "eye.slash" : zoom.mode == .follow ? "cursorarrow.motionlines" : "plus.magnifyingglass"
         return RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(Color.purple.opacity(isSelected ? 0.95 : 0.6))
-            .strokeBorder(isSelected ? Color.white : .clear, lineWidth: 2)
+            .fill(Color.purple.opacity(!zoom.isEnabled ? 0.25 : isSelected ? 0.95 : 0.6))
+            .strokeBorder(isSelected ? Color.white : zoom.isEnabled ? .clear : Color.purple.opacity(0.8),
+                          style: StrokeStyle(lineWidth: isSelected ? 2 : 1, dash: zoom.isEnabled || isSelected ? [] : [3, 2]))
             .overlay(alignment: .leading) {
                 if shown.visibleWidth > 56 {
-                    Label(String(format: "%.1f×", zoom.scale), systemImage: zoom.isAutomatic ? "cursorarrow.click" : "plus.magnifyingglass")
+                    Label(String(format: "%.1f×", zoom.scale), systemImage: icon)
                         .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -855,15 +891,55 @@ private struct ZoomLane: View {
             }
             .gesture(moveGesture(zoom))
             .simultaneousGesture(TapGesture().onEnded { select(zoom) })
-            .help("Drag to move. Drag the ends to change the duration. ⌫ removes it.")
+            .contextMenu { zoomMenu(zoom) }
+            .help("Drag to move. Drag the ends to change the duration. ⌫ removes it. Control-click for more.")
             .accessibilityElement()
-            .accessibilityLabel("Zoom \(String(format: "%.1f", zoom.scale))× from \(Format.time(zoom.range.start)) to \(Format.time(zoom.range.end))")
+            .accessibilityLabel(zoomDescription(zoom))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select(zoom) }
+            .accessibilityAction(named: "Split at Playhead") { model.splitZoom(zoom.id) }
+            .accessibilityAction(named: "Duplicate") { model.duplicateZoom(zoom.id) }
+            .accessibilityAction(named: zoom.isEnabled ? "Turn Off" : "Turn On") { model.setZoomEnabled(!zoom.isEnabled, id: zoom.id) }
             .accessibilityAction(named: "Remove") {
                 select(zoom)
                 model.removeSelectedZoom()
             }
+    }
+
+    private func zoomDescription(_ zoom: ZoomSegment) -> String {
+        var text = "\(zoom.mode == .follow ? "Auto" : "Manual") zoom \(String(format: "%.1f", zoom.scale))× from \(Format.time(zoom.range.start)) to \(Format.time(zoom.range.end))"
+        if !zoom.isEnabled { text += ", off" }
+        return text
+    }
+
+    /// The zoom lane's commands (PRD ZM-5).
+    @ViewBuilder
+    private func zoomMenu(_ zoom: ZoomSegment) -> some View {
+        Button("Split at Playhead", systemImage: "scissors") { model.splitZoom(zoom.id) }
+            .disabled(!(model.playhead > zoom.range.start + ZoomSegment.minimumDuration && model.playhead < zoom.range.end - ZoomSegment.minimumDuration))
+        Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateZoom(zoom.id) }
+        Button(zoom.isEnabled ? "Turn Off" : "Turn On", systemImage: zoom.isEnabled ? "eye.slash" : "eye") {
+            model.setZoomEnabled(!zoom.isEnabled, id: zoom.id)
+        }
+        Picker("Position", selection: Binding(
+            get: { zoom.mode },
+            set: { mode in model.updateZoom(zoom.id) { $0.mode = mode } }
+        )) {
+            Text("Auto: Follow the Pointer").tag(ZoomSegment.Mode.follow)
+            Text("Manual: Stay on the Area").tag(ZoomSegment.Mode.fixed)
+        }
+        .disabled(model.pointerPath.isEmpty && zoom.mode == .fixed)
+        Divider()
+        Button("Apply \(String(format: "%.1f×", zoom.scale)) to All Zooms", systemImage: "arrow.up.left.and.arrow.down.right") {
+            model.applyZoomScaleToAll(from: zoom.id)
+        }
+        Button("Remove Automatic Zooms", systemImage: "wand.and.stars.inverse") { model.removeAutomaticZooms() }
+            .disabled(!model.project.zooms.contains(where: \.isReplaceable))
+        Divider()
+        Button("Remove Zoom", systemImage: "trash", role: .destructive) {
+            select(zoom)
+            model.removeSelectedZoom()
+        }
     }
 
     private func select(_ zoom: ZoomSegment) {
@@ -898,7 +974,6 @@ private struct ZoomLane: View {
                         } else {
                             updated.range.end = max(time, start.range.start + ZoomSegment.minimumDuration)
                         }
-                        updated.isAutomatic = false
                         model.edit { $0.updateZoom(updated) }
                     }
                     .onEnded { _ in
@@ -964,6 +1039,11 @@ private struct CameraLayoutLane: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .mask(alignment: .topLeading) { LaneMask(scale: scale) }
+        // A movie dropped on the camera's lane becomes a Camera clip (MD-2, MD-4).
+        .dropDestination(for: URL.self) { urls, location in
+            model.importMedia(urls, placeAt: scale.time(location.x), role: .camera)
+            return true
+        }
         .accessibilityLabel("Camera layouts")
     }
 
@@ -1071,7 +1151,7 @@ private struct CameraLayoutLane: View {
 
 /// Grip at either end of a zoom or layout block: drag to change when it
 /// starts or stops.
-private struct EdgeHandle: View {
+struct EdgeHandle: View {
     static let width: CGFloat = 10
     let isStart: Bool
 

@@ -1,0 +1,29 @@
+{
+  "comments": [
+    {
+      "id": "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a",
+      "videoId": "6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f",
+      "version": 1,
+      "parentId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      "authorName": "Pat Owner",
+      "isOwner": true,
+      "invited": false,
+      "time": 42.5,
+      "body": "Yes, in the next version.",
+      "createdAt": "2026-12-01T12:25:00.000Z"
+    },
+    {
+      "id": "3e4f5a6b-7c8d-4e9f-8a0b-2c3d4e5f6a7b",
+      "videoId": "7a2d4f1e-3b8c-4d6a-8e0f-4d2c3b5e6f7a",
+      "version": 2,
+      "parentId": null,
+      "authorName": "Sam",
+      "isOwner": false,
+      "invited": false,
+      "time": 3,
+      "body": "Love the new intro.",
+      "createdAt": "2026-12-01T12:28:00.000Z"
+    }
+  ],
+  "serverTime": "2026-12-01T12:44:50.000Z"
+}

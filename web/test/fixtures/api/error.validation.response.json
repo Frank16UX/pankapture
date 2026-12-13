@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "Some fields aren't valid.",
+    "issues": [
+      { "path": "title", "message": "Too small: expected string to have >=1 characters" },
+      { "path": "duration", "message": "Too small: expected number to be >0" }
+    ]
+  }
+}

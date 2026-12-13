@@ -1,6 +1,7 @@
 import AppCore
 import AVFoundation
 import CoreImage
+import ImageIO
 import Synchronization
 
 /// The single instruction our compositions use: it spans the whole output and
@@ -15,10 +16,13 @@ final class VideoEditInstruction: NSObject, AVVideoCompositionInstructionProtoco
     let backgroundTrackID: CMPersistentTrackID?
     /// The webcam track, when its layer is drawn (ADR-25).
     let cameraTrackID: CMPersistentTrackID?
+    /// Each lane's imported movies (ADR-50).
+    let clipTrackIDs: [MediaClip.Lane: CMPersistentTrackID]
     let renderer: FrameRenderer
 
     var requiredSourceTrackIDs: [NSValue]? {
-        [sourceTrackID, backgroundTrackID, cameraTrackID].compactMap { $0 }.map { NSNumber(value: $0) }
+        ([sourceTrackID, backgroundTrackID, cameraTrackID].compactMap { $0 } + clipTrackIDs.values.sorted())
+            .map { NSNumber(value: $0) }
     }
 
     init(
@@ -26,12 +30,14 @@ final class VideoEditInstruction: NSObject, AVVideoCompositionInstructionProtoco
         sourceTrackID: CMPersistentTrackID,
         backgroundTrackID: CMPersistentTrackID?,
         cameraTrackID: CMPersistentTrackID?,
+        clipTrackIDs: [MediaClip.Lane: CMPersistentTrackID] = [:],
         renderer: FrameRenderer
     ) {
         self.timeRange = timeRange
         self.sourceTrackID = sourceTrackID
         self.backgroundTrackID = backgroundTrackID
         self.cameraTrackID = cameraTrackID
+        self.clipTrackIDs = clipTrackIDs
         self.renderer = renderer
     }
 }
@@ -58,6 +64,9 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
     }
 
     private let backdrop = Mutex<Backdrop?>(nil)
+    /// Imported pictures, decoded once (ADR-50): the most recently used
+    /// first, at most `pictureCacheLimit`.
+    private let pictures = Mutex<[(url: URL, image: CIImage)]>([])
     /// One per compositor: the preview and each export see their own frames in order.
     private let matteSmoother = MatteSmoother()
 
@@ -96,6 +105,16 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
         let caption = renderer.plan.captions.flatMap { track in
             track.cue(at: outputTime).flatMap { CaptionRasterizer.shared.image(for: $0, track: track, canvas: renderer.plan.renderSize) }
         }
+        // Each lane's clip here: a movie's frame from its track, or a picture.
+        let sourceTime = renderer.plan.timeline.sourceTime(forOutput: outputTime)
+        let clips = renderer.plan.activeClips(at: sourceTime).compactMap { clip -> ClipFrame? in
+            if let url = clip.pictureURL {
+                return picture(url).map { ClipFrame(clip: clip, image: $0) }
+            }
+            return instruction.clipTrackIDs[clip.clip.lane]
+                .flatMap { request.sourceFrame(byTrackID: $0) }
+                .map { ClipFrame(clip: clip, image: CIImage(cvPixelBuffer: $0)) }
+        }
         var image: CIImage
         let sourceBuffer = request.sourceFrame(byTrackID: instruction.sourceTrackID)
         if let sourceBuffer {
@@ -105,6 +124,7 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
                 backdrop: backdrop,
                 background: background,
                 camera: camera,
+                clips: clips,
                 caption: caption,
                 matteSmoother: matteSmoother
             )
@@ -145,6 +165,38 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
             return space
         }
         return colorSpace
+    }
+
+    /// Largest side an imported picture is decoded at.
+    static let pictureMaxPixelSize = 3840
+
+    /// Pictures kept decoded. A frame shows at most one clip per lane, so a
+    /// few cover what's on screen and its neighbors; a long export with many
+    /// stills doesn't keep them all.
+    static let pictureCacheLimit = 4
+
+    /// An imported picture, upright, decoded once while it's in use.
+    private func picture(_ url: URL) -> CIImage? {
+        let cached = pictures.withLock { cache -> CIImage? in
+            guard let index = cache.firstIndex(where: { $0.url == url }) else { return nil }
+            let entry = cache.remove(at: index)
+            cache.insert(entry, at: 0)
+            return entry.image
+        }
+        if let cached { return cached }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: Self.pictureMaxPixelSize,
+              ] as CFDictionary) else { return nil }
+        let picture = CIImage(cgImage: image)
+        pictures.withLock { cache in
+            cache.removeAll { $0.url == url }
+            cache.insert((url, picture), at: 0)
+            if cache.count > Self.pictureCacheLimit { cache.removeLast(cache.count - Self.pictureCacheLimit) }
+        }
+        return picture
     }
 
     /// The fill + shadow for this plan, rendered to a bitmap once and reused

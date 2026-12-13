@@ -15,7 +15,7 @@ SPLIT ?= dev
 ONLY ?=
 TRANSCRIBER ?=
 
-.PHONY: help build test eval app debug-app run dmg release ci-secrets cert icon logs clean
+.PHONY: help build test eval eval-zoom app debug-app run dmg release ci-secrets cert icon logs clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -29,6 +29,10 @@ test: ## Run unit tests
 eval: ## Score auto-edit on labeled recordings: make eval PROVIDERS="lmstudio:qwen3.5-9b openai:gpt-6-luna@low"
 	swift build -c release --product pankapture-eval
 	"$$(swift build -c release --show-bin-path)/pankapture-eval" --dir "$(EVAL_DIR)" --providers "$(PROVIDERS)" --runs $(RUNS) --split $(SPLIT) --only "$(ONLY)" --transcriber "$(TRANSCRIBER)"
+
+eval-zoom: ## Score smart zoom on labeled recordings (PRD §11.8): make eval-zoom ONLY=01
+	swift build -c release --product pankapture-eval
+	"$$(swift build -c release --show-bin-path)/pankapture-eval" zoom --dir "$(EVAL_DIR)" --split $(SPLIT) --only "$(ONLY)"
 
 app: ## Build release .app into build/
 	bash scripts/bundle.sh

@@ -35,6 +35,10 @@ final class VideoEditorModel {
     private(set) var savedProject: VideoEditProject
     private(set) var canUndo = false
     private(set) var canRedo = false
+    /// Names of the steps Undo and Redo would take ("Agent: Add Zoom"),
+    /// when they have one.
+    private(set) var undoActionName: String?
+    private(set) var redoActionName: String?
 
     /// Playhead in **source** seconds (the timeline shows the whole source).
     private(set) var playhead: Double = 0
@@ -44,10 +48,10 @@ final class VideoEditorModel {
     /// deselects auto-edit's item and the transcript's words, so ⌫ and [ ]
     /// act on what's visible.
     var selection: TimeRange? {
-        didSet { if selection != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; transcriptSelection = nil } }
+        didSet { if selection != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; selectedClipID = nil; transcriptSelection = nil } }
     }
     var selectedCut: TimeRange? {
-        didSet { if selectedCut != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; transcriptSelection = nil } }
+        didSet { if selectedCut != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; selectedClipID = nil; transcriptSelection = nil } }
     }
     /// The zoom being edited. While set, the preview shows the unzoomed frame
     /// so the user can position the zoom rectangle over it.
@@ -55,19 +59,54 @@ final class VideoEditorModel {
         didSet {
             // Before the guard: clicking the zoom that's already selected
             // must still deselect the rest.
-            if selectedZoomID != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; transcriptSelection = nil }
+            if selectedZoomID != nil { selectedAutoItem = nil; selectedCameraLayoutID = nil; selectedClipID = nil; transcriptSelection = nil }
             guard oldValue != selectedZoomID else { return }
             updatePreviewVideoComposition()
         }
     }
     /// The camera layout being edited (CAM-6).
     var selectedCameraLayoutID: CameraLayoutSegment.ID? {
-        didSet { if selectedCameraLayoutID != nil { selectedAutoItem = nil; transcriptSelection = nil } }
+        didSet { if selectedCameraLayoutID != nil { selectedAutoItem = nil; selectedClipID = nil; transcriptSelection = nil } }
     }
+    /// The imported clip being edited (PRD MD-2).
+    var selectedClipID: MediaClip.ID? {
+        didSet {
+            if oldValue != selectedClipID { syncMessage = nil }
+            guard selectedClipID != nil else { return }
+            selection = nil
+            selectedCut = nil
+            selectedZoomID = nil
+            selectedCameraLayoutID = nil
+            selectedAutoItem = nil
+            transcriptSelection = nil
+        }
+    }
+    /// Files being copied in (PRD MD-1).
+    var importingMediaCount = 0
+
+    // Agent tools (PRD §5.15): what the editor's agent indicator shows.
+    /// The title of the agent call running here, while it runs.
+    var agentActivity: String?
+    /// An agent is calling, or called in the last few seconds: the
+    /// indicator shows.
+    var isAgentPresent = false
+    @ObservationIgnored var agentPresenceTask: Task<Void, Never>?
+    /// Stop was pressed: agent calls for this editor fail with `stopped`
+    /// until Resume.
+    var isAgentStopped = false
+    /// The clip Sync to Recording is matching (MD-5), and what it last said.
+    var syncingClipID: MediaClip.ID?
+    var syncMessage: String?
 
     private(set) var filmstrip: [FilmstripFrame] = []
     private(set) var waveforms: [CMPersistentTrackID: Waveform] = [:]
     private(set) var sidecar: RecordingSidecar?
+    /// Where the pointer went while recording (REC-16); empty for older recordings.
+    private(set) var pointerPath: PointerPath = .empty
+    /// Smart zoom is reading the recording (PRD ZM-7 change probe).
+    private(set) var isFindingZooms = false
+    @ObservationIgnored private var zoomPathCache: (zooms: [ZoomSegment], paths: ZoomPaths)?
+    @ObservationIgnored private var clickChangeCache: [Double?]?
 
     var exportSettings: ExportSettings {
         didSet { Self.saveExportSettings(exportSettings) }
@@ -78,6 +117,14 @@ final class VideoEditorModel {
     /// When the running export started, for the time-left estimate.
     private(set) var exportStartDate: Date?
     var isShowingExportSheet = false
+    /// Where the Export sheet sends the video: a file, or the owner's site (SH-2).
+    var exportTarget: ExportTarget = .file
+    /// An agent asks to share or change who can watch; the editor shows it
+    /// and the tool waits for the answer (AG-6).
+    var agentShareRequest: AgentShareRequest?
+    /// Where to put the playhead once loaded, in edited seconds (a comment's
+    /// moment, SH-7).
+    @ObservationIgnored var pendingMoment: Double?
 
     // MARK: Auto-edit (PRD §5.11; actions in VideoEditorModel+AutoEdit.swift)
 
@@ -101,6 +148,15 @@ final class VideoEditorModel {
     var transcriptSelection: ClosedRange<Int>?
     /// Words being corrected in the transcript's popover (CAP-2).
     var wordsBeingCorrected: ClosedRange<Int>?
+
+    // MARK: Chapters (PRD CH-1, CH-2; actions in VideoEditorModel+Chapters.swift)
+
+    /// Suggesting chapters, title and summary.
+    var chapterState: AutoEditState = .idle
+    /// What the suggestion's checks dropped, or why the provider wasn't used.
+    var chapterNotice: String?
+    /// The chapter selected in the pane or on the timeline.
+    var selectedChapterID: UUID?
 
     // MARK: Panels (VE-16, VE-17)
 
@@ -128,15 +184,20 @@ final class VideoEditorModel {
     /// Each analysis run gets a generation; a cancelled run that is still
     /// winding down must not touch the state of a newer one.
     @ObservationIgnored var autoEditGeneration = 0
+    @ObservationIgnored var chapterTask: Task<Void, Never>?
 
     @ObservationIgnored var onExportFinished: ((VideoExportResult) -> Void)?
     /// Called when `hasUnsavedChanges` flips (the window's edited dot).
     @ObservationIgnored var onUnsavedChangesChanged: ((Bool) -> Void)?
     /// The loaded background movie when the fill is one (rebuilds need its track).
-    @ObservationIgnored private var backgroundVideo: BackgroundVideo?
+    @ObservationIgnored private(set) var backgroundVideo: BackgroundVideo?
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
+    /// The movies of imported clips (rebuilds need their tracks).
+    @ObservationIgnored var clipMedia = ClipMedia()
+    @ObservationIgnored var clipMediaTask: Task<Void, Never>?
+    @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored private var history = UndoHistory<VideoEditProject>()
-    @ObservationIgnored private var tracks: LoadedTracks?
+    @ObservationIgnored private(set) var tracks: LoadedTracks?
     @ObservationIgnored private var currentEdit: EditComposition?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
@@ -196,6 +257,22 @@ final class VideoEditorModel {
         audioTracks.filter { waveforms[$0.trackID]?.isSilent == true }
     }
     var clickCount: Int { sidecar?.clicks.count ?? 0 }
+    /// The recording logged more than clicks (typing, the pointer path).
+    var hasActivityLog: Bool { sidecar?.hasActivityLog == true || !pointerPath.isEmpty }
+    /// Smart zoom has something to work with.
+    var canAutoZoom: Bool { clickCount > 0 || !(sidecar?.typing.isEmpty ?? true) || !(sidecar?.drags.isEmpty ?? true) }
+
+    /// Where each follow zoom looks (ZM-3), computed once per change of the
+    /// zooms (ADR-49) and shared by the preview and exports.
+    var zoomPaths: ZoomPaths {
+        if let cache = zoomPathCache, cache.zooms == project.zooms { return cache.paths }
+        let paths = FollowCamera().paths(
+            for: project.zooms, pointer: pointerPath,
+            typing: sidecar?.typing ?? [], clicks: sidecar?.clicks ?? []
+        )
+        zoomPathCache = (project.zooms, paths)
+        return paths
+    }
     var selectedZoom: ZoomSegment? { project.zooms.first { $0.id == selectedZoomID } }
     var selectedCameraLayout: CameraLayoutSegment? { project.cameraLayouts.first { $0.id == selectedCameraLayoutID } }
     /// The camera is in its usual place at the playhead, so the preview can
@@ -211,7 +288,8 @@ final class VideoEditorModel {
         guard let media else { return nil }
         return RenderPlan(
             project: project, sourceSize: media.size, orientation: media.orientation, shortSideCap: 1080,
-            hasCameraTrack: media.camera != nil, cameraOrientation: media.camera?.orientation ?? .up
+            hasCameraTrack: media.camera != nil, cameraOrientation: media.camera?.orientation ?? .up,
+            zoomPaths: zoomPaths
         )
     }
 
@@ -257,15 +335,22 @@ final class VideoEditorModel {
             if let language = project.autoEdit?.language { autoEditLanguage = language }
             notifyUnsavedChanges()
             self.sidecar = sidecar
+            pointerPath = PointerPath.load(for: sourceURL) ?? .empty
             if let url = project.background.fill.videoURL {
                 backgroundVideo = try? await BackgroundVideo.load(url: url)
             }
+            if !project.media.isEmpty { clipMedia = await ClipMedia.load(for: project) }
             if media.camera != nil, let background = project.camera?.background,
                background.isActive, background.effectiveMatte == .person {
                 // Before the first preview frame needs the model (CAM-7).
                 Task.detached(priority: .userInitiated) { CameraMatte.prepare(quality: .fast) }
             }
-            rebuildPlayerItem(seekToSource: project.trim.start)
+            if let moment = pendingMoment {
+                pendingMoment = nil
+                rebuildPlayerItem(seekToSource: timeline.sourceTime(forOutput: moment))
+            } else {
+                rebuildPlayerItem(seekToSource: project.trim.start)
+            }
             startAnalysis(media)
             logReadyIfComplete()
             if project.voice?.isActive == true { updateVoice() }
@@ -307,7 +392,15 @@ final class VideoEditorModel {
         var updated = project
         change(&updated)
         guard updated != project else { return }
-        if isContinuousEdit {
+        if var step = namedStep {
+            // One step for everything an agent call changes (AG-5).
+            if !step.isRecorded {
+                history.record(step.snapshot, name: step.name)
+                step.isRecorded = true
+                namedStep = step
+                lastCoalescingKey = nil
+            }
+        } else if isContinuousEdit {
             // Record lazily, so a click that changes nothing costs no undo step.
             if let snapshot = continuousSnapshot {
                 history.record(snapshot)
@@ -322,6 +415,30 @@ final class VideoEditorModel {
         }
         apply(updated)
     }
+
+    /// Runs `body` as one undo step named `name`, however many edits it
+    /// makes: an agent call (PRD AG-5), which ⌘Z takes back as a whole.
+    /// `body` must not suspend, so the person's own edits never join it.
+    func asOneStep<Result>(named name: String, _ body: () throws -> Result) rethrows -> Result {
+        cancelContinuousEdit()
+        namedStep = NamedStep(snapshot: project, name: name)
+        defer { namedStep = nil }
+        return try body()
+    }
+
+    /// `edit`, as a step named `name` when there is one.
+    func edit(named name: String?, _ change: (inout VideoEditProject) -> Void) {
+        guard let name else { return edit(change) }
+        asOneStep(named: name) { edit(change) }
+    }
+
+    private struct NamedStep {
+        var snapshot: VideoEditProject
+        var name: String
+        var isRecorded = false
+    }
+
+    @ObservationIgnored private var namedStep: NamedStep?
 
     /// Starts a drag/slider gesture: one undo step for the whole gesture.
     func beginContinuousEdit() {
@@ -366,6 +483,7 @@ final class VideoEditorModel {
         refreshUndoState()
         if let id = selectedZoomID, !updated.zooms.contains(where: { $0.id == id }) { selectedZoomID = nil }
         if let id = selectedCameraLayoutID, !updated.cameraLayouts.contains(where: { $0.id == id }) { selectedCameraLayoutID = nil }
+        if let id = selectedClipID, updated.clip(id) == nil { selectedClipID = nil }
         if let cut = selectedCut, !updated.cuts.contains(cut) { selectedCut = nil }
         if let item = selectedAutoItem, updated.autoEdit?.range(of: item) == nil { selectedAutoItem = nil }
 
@@ -374,12 +492,16 @@ final class VideoEditorModel {
         if old.background.fill.videoURL != updated.background.fill.videoURL {
             // A background movie is a track of the composition.
             loadBackgroundVideo(updated.background.fill.videoURL)
-        } else if timelineChanged {
+        } else if !clipMedia.matches(updated) {
+            // Imported movies are tracks too.
+            loadClipMedia()
+        } else if timelineChanged || old.clips.map(\.trackPlacement) != updated.clips.map(\.trackPlacement) {
             // Rebuilding the player item on every drag tick is wasteful; the
             // timeline redraws immediately and the preview follows shortly.
             scheduleRebuild(delay: isContinuousEdit ? .milliseconds(200) : .zero)
         } else if old.background != updated.background || old.zoomFillsFrame != updated.zoomFillsFrame || old.camera != updated.camera
-                    || old.cameraLayouts != updated.cameraLayouts
+                    || old.zoomSettings != updated.zoomSettings
+                    || old.cameraLayouts != updated.cameraLayouts || old.clips != updated.clips
                     || old.captions != updated.captions || (updated.captions?.isEnabled == true && old.transcript != updated.transcript)
                     || (old.zooms != updated.zooms && selectedZoomID == nil) {
             // While a zoom is being edited the preview ignores zooms, so
@@ -438,6 +560,8 @@ final class VideoEditorModel {
     private func refreshUndoState() {
         canUndo = history.canUndo
         canRedo = history.canRedo
+        undoActionName = history.undoName
+        redoActionName = history.redoName
     }
 
     // MARK: Timeline actions
@@ -455,6 +579,8 @@ final class VideoEditorModel {
     /// Splits the footage at the playhead (VE-3); the parts can then be
     /// selected and deleted.
     func splitAtPlayhead() {
+        // A selected clip under the playhead splits instead of the footage.
+        if splitSelectedClipAtPlayhead() { return }
         edit { $0.addSplit(at: playhead) }
     }
 
@@ -474,9 +600,14 @@ final class VideoEditorModel {
     func setTrimInAtPlayhead() { edit { $0.setTrimStart(playhead) } }
     func setTrimOutAtPlayhead() { edit { $0.setTrimEnd(playhead) } }
 
+    /// New zooms follow the pointer when the recording has its path (ZM-3).
+    var newZoomMode: ZoomSegment.Mode { pointerPath.isEmpty ? .fixed : .follow }
+
     func addZoomAtPlayhead() {
         var added: ZoomSegment?
-        edit { added = $0.addZoom(at: playhead) }
+        let center = pointerPath.location(at: playhead + 0.5).map { CGPoint(x: $0.x.clamped(to: 0...1), y: $0.y.clamped(to: 0...1)) }
+            ?? CGPoint(x: 0.5, y: 0.5)
+        edit { added = $0.addZoom(at: playhead, center: center, mode: newZoomMode) }
         selectedZoomID = added?.id
         if added != nil { inspectorSection = .zoom }
     }
@@ -484,6 +615,54 @@ final class VideoEditorModel {
     func removeSelectedZoom() {
         guard let id = selectedZoomID else { return }
         edit { $0.removeZoom(id: id) }
+    }
+
+    // MARK: Zoom lane (ZM-5) and pane (ZM-6)
+
+    /// Splits the zoom under the playhead (or the selected one) at the playhead.
+    func splitZoom(_ id: ZoomSegment.ID? = nil) {
+        guard let id = id ?? selectedZoomID ?? project.zooms.first(where: { $0.range.contains(playhead) })?.id else { return }
+        var second: ZoomSegment?
+        edit { second = $0.splitZoom(id: id, at: playhead) }
+        if let second { selectedZoomID = second.id } else { NSSound.beep() }
+    }
+
+    func duplicateZoom(_ id: ZoomSegment.ID) {
+        var copy: ZoomSegment?
+        edit { copy = $0.duplicateZoom(id: id) }
+        if let copy { selectedZoomID = copy.id } else { NSSound.beep() }
+    }
+
+    func setZoomEnabled(_ isEnabled: Bool, id: ZoomSegment.ID) {
+        edit { $0.setZoomEnabled(isEnabled, id: id) }
+    }
+
+    func applyZoomScaleToAll(from id: ZoomSegment.ID) {
+        guard let zoom = project.zooms.first(where: { $0.id == id }) else { return }
+        edit {
+            $0.applyZoomScaleToAll(zoom.scale)
+            var settings = $0.effectiveZoomSettings
+            settings.defaultScale = zoom.scale
+            $0.zoomSettings = settings
+        }
+    }
+
+    func removeAutomaticZooms() {
+        edit { $0.removeAutomaticZooms() }
+    }
+
+    func updateZoom(_ id: ZoomSegment.ID, _ change: (inout ZoomSegment) -> Void) {
+        guard var zoom = project.zooms.first(where: { $0.id == id }) else { return }
+        change(&zoom)
+        edit { $0.updateZoom(zoom) }
+    }
+
+    func updateZoomSettings(_ change: (inout ZoomSettings) -> Void) {
+        edit {
+            var settings = $0.effectiveZoomSettings
+            change(&settings)
+            $0.zoomSettings = settings
+        }
     }
 
     /// Adds a camera layout at the playhead (CAM-6), or selects the one
@@ -502,6 +681,7 @@ final class VideoEditorModel {
         selection = nil
         selectedCut = nil
         selectedZoomID = nil
+        selectedClipID = nil
         selectedCameraLayoutID = id
         inspectorSection = .camera
     }
@@ -517,10 +697,42 @@ final class VideoEditorModel {
         edit { $0.removeCameraLayout(id: id) }
     }
 
+    /// Smart zoom (PRD §5.13): finds stretches of focused work and adds
+    /// follow zooms for them, replacing automatic zooms the user hasn't
+    /// changed. Reads what changed on screen near each click first (ZM-7);
+    /// that takes a moment on long recordings, so it runs in the background
+    /// and is remembered while the editor is open.
     func applyAutoZoom() {
-        guard let sidecar, !sidecar.clicks.isEmpty else { return }
-        let suggestions = AutoZoomSuggester().suggest(clicks: sidecar.clicks, sourceDuration: duration)
-        edit { $0.applyAutoZooms(suggestions) }
+        guard canAutoZoom, !isFindingZooms else { return }
+        Task { [weak self] in
+            guard let activity = await self?.zoomActivity() else { return }
+            self?.applySuggestions(activity)
+        }
+    }
+
+    /// What smart zoom reads: the activity log, with what changed on screen
+    /// near each click (measured once per editor). `nil` without a log.
+    func zoomActivity() async -> ZoomActivity? {
+        guard let sidecar, canAutoZoom, !isFindingZooms, let media else { return nil }
+        isFindingZooms = true
+        let change: [Double?]
+        if let cached = clickChangeCache {
+            change = cached
+        } else {
+            change = await ClickChangeProbe.measure(asset: media.asset, clicks: sidecar.clicks)
+            clickChangeCache = change
+        }
+        isFindingZooms = false
+        return ZoomActivity(sidecar: sidecar, pointer: pointerPath, clickChange: change)
+    }
+
+    func applySuggestions(_ activity: ZoomActivity) {
+        let settings = project.effectiveZoomSettings
+        let zooms = AutoZoom.segments(for: activity, settings: settings, sourceDuration: duration, mode: newZoomMode)
+        edit {
+            if $0.zoomSettings == nil { $0.zoomSettings = settings }
+            $0.applyAutoZooms(zooms)
+        }
     }
 
     func setSpeedForSelection(_ rate: Double) {
@@ -539,10 +751,14 @@ final class VideoEditorModel {
             removeSelectedZoom()
         } else if selectedCameraLayoutID != nil {
             removeSelectedCameraLayout()
+        } else if let id = selectedClipID {
+            edit { $0.removeClip(id: id) }
         } else if let cut = selectedCut {
             removeCut(cut)
         } else if selection != nil {
             cutSelection()
+        } else if let id = selectedChapterID {
+            deleteChapter(id)
         }
     }
 
@@ -552,8 +768,10 @@ final class VideoEditorModel {
         selectedCut = nil
         selectedZoomID = nil
         selectedCameraLayoutID = nil
+        selectedClipID = nil
         selectedAutoItem = nil
         transcriptSelection = nil
+        selectedChapterID = nil
     }
 
     // MARK: Playback
@@ -718,14 +936,15 @@ final class VideoEditorModel {
     }
 
     private func previewOptions() -> CompositionBuilder.Options {
-        .preview(frameRate: media?.frameRate ?? 30, zoomEnabled: selectedZoomID == nil)
+        .preview(frameRate: media?.frameRate ?? 30, zoomEnabled: selectedZoomID == nil, zoomPaths: zoomPaths)
     }
 
-    private func rebuildPlayerItem(seekToSource source: Double) {
+    func rebuildPlayerItem(seekToSource source: Double) {
         guard let media, let tracks else { return }
         do {
             let edit = try CompositionBuilder.build(
-                source: media, tracks: tracks, project: project, options: previewOptions(), background: backgroundVideo
+                source: media, tracks: tracks, project: project, options: previewOptions(), background: backgroundVideo,
+                clipMedia: clipMedia
             )
             let item = AVPlayerItem(asset: edit.composition)
             item.videoComposition = edit.videoComposition
@@ -744,10 +963,7 @@ final class VideoEditorModel {
     }
 
     private func updatePreviewVideoComposition() {
-        guard let media, let edit = currentEdit, let item = player.currentItem,
-              let videoTrack = edit.composition.tracks(withMediaType: .video).first(where: {
-                  $0.trackID != edit.cameraTrackID && $0.trackID != edit.backgroundTrackID
-              }) else { return }
+        guard let media, let edit = currentEdit, let item = player.currentItem else { return }
         let options = previewOptions()
         let plan = RenderPlan(
             project: project,
@@ -758,14 +974,16 @@ final class VideoEditorModel {
             backgroundOrientation: backgroundVideo?.orientation ?? .up,
             hasCameraTrack: edit.cameraTrackID != nil,
             cameraOrientation: media.camera?.orientation ?? .up,
-            cameraMatteQuality: options.cameraMatteQuality
+            cameraMatteQuality: options.cameraMatteQuality,
+            zoomPaths: options.zoomPaths
         )
         item.videoComposition = CompositionBuilder.makeVideoComposition(
             plan: plan,
             source: media,
-            videoTrackID: videoTrack.trackID,
+            videoTrackID: edit.videoTrackID,
             backgroundTrackID: edit.backgroundTrackID,
             cameraTrackID: edit.cameraTrackID,
+            clipTrackIDs: edit.clipTrackIDs,
             duration: edit.composition.duration,
             frameRate: options.frameRate,
             force: false
@@ -777,10 +995,8 @@ final class VideoEditorModel {
     }
 
     private func updatePreviewAudioMix() {
-        guard let media, let edit = currentEdit else { return }
-        player.currentItem?.audioMix = CompositionBuilder.audioMix(
-            for: edit.composition, source: media, volumes: project.trackVolumes, timeline: edit.timeline
-        )
+        guard let edit = currentEdit else { return }
+        player.currentItem?.audioMix = CompositionBuilder.audioMix(for: edit, volumes: project.trackVolumes)
     }
 
     // MARK: Persistence
@@ -909,29 +1125,40 @@ final class VideoEditorModel {
         return false
     }
 
-    func startExport() {
-        guard let media, !isExporting else { return }
+    /// Exports with the export sheet's settings into the save folder. An
+    /// agent (AG-6) passes its own `settings` and `destination` (the
+    /// person's saved choices stay), `project` to change the export alone
+    /// (captions burned in), and `progress` to hear 0…1.
+    @discardableResult
+    func startExport(settings override: ExportSettings? = nil, project edited: VideoEditProject? = nil,
+                     to destination: URL? = nil, progress: (@Sendable (Double) -> Void)? = nil) -> Task<Void, Never>? {
+        guard let media, !isExporting else { return nil }
         pause()
+        let settings = override ?? exportSettings
         let url: URL
         do {
-            url = try ExportDestination.newFileURL(for: exportSettings.format)
+            url = try destination ?? ExportDestination.newFileURL(for: settings.format)
         } catch {
             exportState = .failed(error.localizedDescription)
-            return
+            return nil
         }
-        let project = project
-        let settings = exportSettings
+        let project = edited ?? project
+        let zoomPaths = zoomPaths
         // Each run gets a generation; a cancelled run that is still winding
         // down must not overwrite the state of a newer one.
         exportGeneration += 1
         let generation = exportGeneration
         exportState = .running(progress: 0)
         exportStartDate = .now
-        let size = exportRenderSize
+        let size = settings.format == .mp4
+            ? mp4RenderSize(for: settings)
+            : RenderPlan(project: project, sourceSize: media.size, orientation: media.orientation, width: settings.gif.width).renderSize
+        let fps = settings.format == .mp4 ? settings.mp4FrameRate(sourceFrameRate: media.frameRate) : settings.gif.fps
         exportDescription = settings.format == .mp4
-            ? "\(settings.format.title) · \(Int(size.width)) × \(Int(size.height)) · \(exportFrameRate) fps"
-            : "\(settings.format.title) · \(Int(size.width)) px wide · \(settings.gif.fps) fps"
+            ? "\(settings.format.title) · \(Int(size.width)) × \(Int(size.height)) · \(fps) fps"
+            : "\(settings.format.title) · \(Int(size.width)) px wide · \(fps) fps"
         let reporter = ProgressReporter { [weak self] value in
+            progress?(value)
             Task { @MainActor in
                 guard let self, self.exportGeneration == generation, case .running = self.exportState else { return }
                 self.exportState = .running(progress: value)
@@ -941,16 +1168,19 @@ final class VideoEditorModel {
             do {
                 let result: VideoExportResult = switch settings.format {
                 case .mp4:
-                    try await VideoExporter.exportMP4(source: media, project: project, settings: settings, to: url, progress: reporter.report)
+                    try await VideoExporter.exportMP4(source: media, project: project, settings: settings, to: url, zoomPaths: zoomPaths, progress: reporter.report)
                 case .gif:
-                    try await GIFExporter.export(source: media, project: project, options: settings.gif, to: url, progress: reporter.report)
+                    try await GIFExporter.export(source: media, project: project, options: settings.gif, to: url, zoomPaths: zoomPaths, progress: reporter.report)
                 }
                 guard !Task.isCancelled, let self, self.exportGeneration == generation else {
                     // Finished just as it was cancelled: honor the cancel.
                     try? FileManager.default.removeItem(at: result.url)
                     return
                 }
-                if settings.format == .mp4 { Self.writeCaptionsFile(for: project, nextTo: result.url) }
+                if settings.format == .mp4 {
+                    Self.writeCaptionsFile(for: project, nextTo: result.url)
+                    if settings.savesChaptersFile { Self.writeChaptersFile(for: project, nextTo: result.url) }
+                }
                 self.exportState = .finished(result)
                 self.onExportFinished?(result)
             } catch {
@@ -963,6 +1193,7 @@ final class VideoEditorModel {
                 }
             }
         }
+        return exportTask
     }
 
     @ObservationIgnored private var exportGeneration = 0
@@ -979,6 +1210,18 @@ final class VideoEditorModel {
             try text.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             Log.editor.error("Couldn't save the captions file: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Saves the chapters as `<name>.chapters.vtt` beside an MP4 export (CH-3).
+    nonisolated static func writeChaptersFile(for project: VideoEditProject, nextTo video: URL) {
+        let chapters = project.placedChapters()
+        guard !chapters.isEmpty else { return }
+        let url = video.deletingPathExtension().appendingPathExtension("chapters.vtt")
+        do {
+            try ChapterFiles.webVTT(chapters).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            Log.editor.error("Couldn't save the chapters file: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -1015,8 +1258,14 @@ final class VideoEditorModel {
         saveDraftNow()
         rebuildTask?.cancel()
         backgroundTask?.cancel()
+        clipMediaTask?.cancel()
+        syncTask?.cancel()
         exportTask?.cancel()
         autoEditTask?.cancel()
+        chapterTask?.cancel()
+        // An agent's share question goes unanswered: that's a no. A running
+        // share keeps going in ShareCenter after the window closes.
+        answerAgentShareRequest(false)
         voiceTask?.cancel()
         waveformTasks.values.forEach { $0.cancel() }
         analysisTasks.forEach { $0.cancel() }

@@ -16,6 +16,7 @@ public enum GIFExporter {
         project: VideoEditProject,
         options: GIFOptions,
         to url: URL,
+        zoomPaths: ZoomPaths = [:],
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> VideoExportResult {
         let signpostID = Log.signposter.makeSignpostID()
@@ -25,12 +26,14 @@ public enum GIFExporter {
         let fps = options.fps.clamped(to: 1...50)
         let tracks = try await source.loadTracks()
         let background = await BackgroundVideo.load(for: project)
+        let clipMedia = await ClipMedia.load(for: project)
         let edit = try CompositionBuilder.build(
             source: source,
             tracks: tracks,
             project: project,
-            options: .init(width: options.width, frameRate: fps, includeMutedAudio: false),
-            background: background
+            options: .init(width: options.width, frameRate: fps, includeMutedAudio: false, zoomPaths: zoomPaths),
+            background: background,
+            clipMedia: clipMedia
         )
         try? FileManager.default.removeItem(at: url)
         let job = try GIFWriterJob(edit: edit, url: url, fps: fps, loopCount: options.loopCount, progress: progress)

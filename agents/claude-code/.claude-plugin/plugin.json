@@ -1,0 +1,7 @@
+{
+  "name": "pankapture",
+  "displayName": "Pankapture",
+  "version": "1.0.0",
+  "description": "Edit screen recordings live in Pankapture's video editor: find recordings, read transcripts and frames, cut, zoom, add captions and media, and export. Every change is one undo step in the open editor.",
+  "keywords": ["video", "screen recording", "editing", "mcp"]
+}

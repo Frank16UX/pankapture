@@ -1,10 +1,13 @@
 import AppCore
 import AppKit
 import DesignSystem
+import Sharing
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let coordinator = CaptureCoordinator()
+    /// Agent tools' local socket (PRD §5.15); answers `not_enabled` while off.
+    private lazy var agentBridge = AgentBridge(coordinator: coordinator)
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // One instance only: a second copy (another build, or a second
@@ -29,8 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         (stored.flatMap(AppearanceMode.init(rawValue:)) ?? .system).apply()
 
         coordinator.start()
+        agentBridge.start()
         handleOpenDocuments()
         CaptureNotifier.shared.configure()
+        // Sharing (M12): unfinished uploads go on; new comments notify (SH-3, SH-7).
+        ShareCenter.shared.onNewComments = { comments, record in
+            CaptureNotifier.shared.notifyComments(comments, record: record)
+        }
+        ShareCenter.shared.resumeUploads()
+        ShareCenter.shared.startCheckingComments()
         UpdateController.shared.isSafeToQuit = { [coordinator] in !coordinator.recording.isRecording }
         UpdateController.shared.start()
         OnboardingWindow.showIfNeeded()
@@ -48,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         // Stops playback and work; anything still unsaved stays in its draft.
+        agentBridge.stop()
         coordinator.videoEditor.closeAll()
         UpdateController.shared.installOnQuit()
     }

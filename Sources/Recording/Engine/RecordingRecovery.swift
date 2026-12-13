@@ -128,7 +128,8 @@ public struct RecordingRecovery: Sendable {
         }
 
         let naturalSize = (try? await videoTrack.load(.naturalSize)) ?? .zero
-        let sidecar = RecordingSidecar(videoSize: naturalSize, duration: restoredDuration.seconds, clicks: [])
+        // Version 1: the activity of a recovered recording is unknown, not empty.
+        let sidecar = RecordingSidecar(version: 1, videoSize: naturalSize, duration: restoredDuration.seconds, clicks: [])
         do { try saveSidecar(sidecar, destination) } catch {
             Log.recording.error("Sidecar save failed: \(error.localizedDescription, privacy: .public)")
         }

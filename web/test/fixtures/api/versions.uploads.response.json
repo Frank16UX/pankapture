@@ -1,0 +1,11 @@
+{
+  "uploads": [
+    {
+      "path": "captions/en.vtt",
+      "url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pankapture-media/videos/6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f/1/captions/en.vtt?X-Amz-Date=20261201T121500Z&X-Amz-Expires=3600&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEACCESSKEYID%2F20261201%2Fauto%2Fs3%2Faws4_request&X-Amz-SignedHeaders=content-length%3Bhost&X-Amz-Signature=0000000000000000000000000000000000000000000000000000000000000000",
+      "method": "PUT",
+      "headers": { "Content-Length": "64" },
+      "expiresAt": "2026-12-01T13:15:00.000Z"
+    }
+  ]
+}

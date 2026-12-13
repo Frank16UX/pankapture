@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "pankapture": {
+      "command": "/Applications/Pankapture.app/Contents/Helpers/pankapture-mcp"
+    }
+  }
+}

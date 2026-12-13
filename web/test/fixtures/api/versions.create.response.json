@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "status": "uploading",
+  "uploads": [
+    {
+      "path": "1080p/index.m3u8",
+      "url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pankapture-media/videos/6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f/1/1080p/index.m3u8?X-Amz-Date=20261201T120000Z&X-Amz-Expires=3600&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEACCESSKEYID%2F20261201%2Fauto%2Fs3%2Faws4_request&X-Amz-SignedHeaders=content-length%3Bhost&X-Amz-Signature=0000000000000000000000000000000000000000000000000000000000000000",
+      "method": "PUT",
+      "headers": { "Content-Length": "212" },
+      "expiresAt": "2026-12-01T13:00:00.000Z"
+    },
+    {
+      "path": "1080p/init.mp4",
+      "url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pankapture-media/videos/6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f/1/1080p/init.mp4?X-Amz-Date=20261201T120000Z&X-Amz-Expires=3600&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEACCESSKEYID%2F20261201%2Fauto%2Fs3%2Faws4_request&X-Amz-SignedHeaders=content-length%3Bhost&X-Amz-Signature=0000000000000000000000000000000000000000000000000000000000000000",
+      "method": "PUT",
+      "headers": { "Content-Length": "1024" },
+      "expiresAt": "2026-12-01T13:00:00.000Z"
+    },
+    {
+      "path": "1080p/00001.m4s",
+      "url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pankapture-media/videos/6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f/1/1080p/00001.m4s?X-Amz-Date=20261201T120000Z&X-Amz-Expires=3600&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEACCESSKEYID%2F20261201%2Fauto%2Fs3%2Faws4_request&X-Amz-SignedHeaders=content-length%3Bhost&X-Amz-Signature=0000000000000000000000000000000000000000000000000000000000000000",
+      "method": "PUT",
+      "headers": { "Content-Length": "4096" },
+      "expiresAt": "2026-12-01T13:00:00.000Z"
+    },
+    {
+      "path": "captions/en.vtt",
+      "url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pankapture-media/videos/6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f/1/captions/en.vtt?X-Amz-Date=20261201T120000Z&X-Amz-Expires=3600&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEACCESSKEYID%2F20261201%2Fauto%2Fs3%2Faws4_request&X-Amz-SignedHeaders=content-length%3Bhost&X-Amz-Signature=0000000000000000000000000000000000000000000000000000000000000000",
+      "method": "PUT",
+      "headers": { "Content-Length": "64" },
+      "expiresAt": "2026-12-01T13:00:00.000Z"
+    },
+    {
+      "path": "cover.jpg",
+      "url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pankapture-media/videos/6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f/1/cover.jpg?X-Amz-Date=20261201T120000Z&X-Amz-Expires=3600&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEACCESSKEYID%2F20261201%2Fauto%2Fs3%2Faws4_request&X-Amz-SignedHeaders=content-length%3Bhost&X-Amz-Signature=0000000000000000000000000000000000000000000000000000000000000000",
+      "method": "PUT",
+      "headers": { "Content-Length": "2048" },
+      "expiresAt": "2026-12-01T13:00:00.000Z"
+    }
+  ],
+  "remaining": 0
+}

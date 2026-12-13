@@ -100,7 +100,11 @@ extension VideoEditorModel {
     /// The source range a run of words occupies, through the pause after it
     /// when that pause is short (like auto-edit's removals).
     func sourceRange(ofWords range: ClosedRange<Int>) -> TimeRange? {
-        guard let words = project.transcript?.words, range.lowerBound >= 0, range.upperBound < words.count else { return nil }
+        project.transcript.flatMap { Self.sourceRange(ofWords: range, in: $0.words) }
+    }
+
+    static func sourceRange(ofWords range: ClosedRange<Int>, in words: [TranscriptWord]) -> TimeRange? {
+        guard range.lowerBound >= 0, range.upperBound < words.count else { return nil }
         let start = words[range.lowerBound].start
         var end = words[range.upperBound].end
         if range.upperBound + 1 < words.count {

@@ -245,3 +245,25 @@ public extension PreferenceKey {
     /// or "groq". Read once, to migrate.
     static let legacyCloudTranscriptionService = "ai.cloudTranscriptionService"
 }
+
+// MARK: Agent tools (M11)
+
+public extension PreferenceKey {
+    /// Agents (MCP clients) may find and edit recordings (PRD AG-2). Off by
+    /// default; while off, the app answers every call with `not_enabled`.
+    static let agentToolsEnabled = "agents.enabled"
+}
+
+// MARK: Sharing (M12)
+
+public extension PreferenceKey {
+    /// The owner's sharing site, e.g. "https://videos.example.com" (PRD SH-1).
+    /// Missing = not connected. The device token is in the Keychain.
+    static let sharingSite = "sharing.site"
+    /// Who can watch and what's allowed, for new shares (SH-4), JSON-encoded
+    /// `Sharing.ShareDefaults`. Missing = anyone with the link, comments on,
+    /// no download, up to 1440p.
+    static let sharingDefaults = "sharing.defaults"
+    /// When new comments were last asked for (SH-7), ISO 8601 from the site's clock.
+    static let sharingCommentsCheckedAt = "sharing.commentsCheckedAt"
+}

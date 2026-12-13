@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+.next/
+.open-next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local state: PGlite database, wrangler's local R2, smoke-test runs
+.data/
+.wrangler/
+
+# Local secrets (only the .example files are committed)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example

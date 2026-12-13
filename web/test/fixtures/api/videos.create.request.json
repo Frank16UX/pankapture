@@ -1,0 +1,12 @@
+{
+  "title": "Quarterly demo",
+  "summary": "What shipped this quarter.",
+  "duration": 95.5,
+  "width": 1920,
+  "height": 1080,
+  "access": "link",
+  "password": null,
+  "expiresAt": null,
+  "allowDownload": false,
+  "allowComments": true
+}

@@ -1,0 +1,29 @@
+{
+  "comments": [
+    {
+      "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      "videoId": "6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f",
+      "version": 1,
+      "parentId": null,
+      "authorName": "Dana",
+      "isOwner": false,
+      "invited": true,
+      "time": 42.5,
+      "body": "Can we make this chart bigger?",
+      "createdAt": "2026-12-01T12:20:00.000Z"
+    },
+    {
+      "id": "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a",
+      "videoId": "6f1c3f0e-2a7b-4a59-9d0e-3c1b2a4d5e6f",
+      "version": 1,
+      "parentId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      "authorName": "Pat Owner",
+      "isOwner": true,
+      "invited": false,
+      "time": 42.5,
+      "body": "Yes, in the next version.",
+      "createdAt": "2026-12-01T12:25:00.000Z"
+    }
+  ],
+  "serverTime": "2026-12-01T12:29:50.000Z"
+}

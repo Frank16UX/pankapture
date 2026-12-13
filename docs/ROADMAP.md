@@ -155,3 +155,88 @@ Auto-edit, captions, voice cleanup, and camera backgrounds (PRD §5.11–5.12), 
    - [ ] Pick the default provider from the test split (PRD §11.7); record it as an ADR
 
 **QA:** a 15 min recording with about 400 cuts plays smoothly; joins don't click; deliberate pauses survive Tight pacing; a camera background on the M1 preview.
+
+---
+
+# v2
+
+Four milestones, built in this order, each its own pull request. Requirements are in PRD §5.13–5.17; the designs are ADR-48–ADR-55, [AGENT-TOOLS.md](AGENT-TOOLS.md) and [SHARING.md](SHARING.md).
+
+## M9 · Smart zoom
+
+Zooms follow focused work instead of every click (PRD §5.13, ADR-48, ADR-49).
+
+1. **Activity log** (REC-16)
+   - [x] Pointer path at up to 60 Hz while it moves, in a binary file beside the sidecar (ADR-48)
+   - [x] Click context from the window list at click time: menu bar, Dock, title bar, app switch
+   - [x] Typing times (with Accessibility), scrolls, drags, front-app switches; sidecar version 2, older files still decode
+2. **Suggester** (pure, unit-tested)
+   - [x] Attention events and filters (ZM-1); sessions and ranges (ZM-2); clicks-only recordings through screen activity (ZM-7)
+   - [x] `make eval-zoom` (ZM-8, PRD §11.8)
+   - [ ] Label 4–6 recordings, score them, and set a pass bar
+3. **Follow camera**
+   - [x] Auto and Manual zooms: dead zone, smoothing, clamping to the frame, holding while typing (ZM-3); the camera path computed once per edit and cached in the render plan
+   - [x] Timing, Instant, animation speed, full at the start (ZM-4)
+4. **Editor**
+   - [x] Zoom lane: split, duplicate, turn off, apply level to all, remove automatic zooms (ZM-5)
+   - [x] Zoom pane: Auto or Manual, level, sensitivity (ZM-6)
+
+**QA:** a 5 min walkthrough with app switches, Dock clicks, typing and scrolling gets no zoom on chrome clicks, and zooms pan instead of bouncing out and in; the preview keeps its frame rate with follow zooms on the M4 Pro.
+
+## M10 · Imported media
+
+Clips cover the screen, the whole frame or the camera; a phone or camera take syncs by sound (PRD §5.14, ADR-50, ADR-51).
+
+1. **Model and storage**
+   - [x] Media layer in the project; copies in `Media/`; GIFs turned into movies on import (ADR-50)
+   - [x] Import by drag or ⌘I; Media pane (MD-1)
+   - [x] Media lane: place, move, trim, slip, split, delete (MD-2)
+2. **Rendering**
+   - [x] Screen, Full Frame and Camera clips; Fit or Fill; crossfades (MD-3); preview and exports (MD-7)
+   - [x] Imported camera everywhere, only for Camera Only, or for ranges (MD-4)
+3. **Sync**
+   - [x] Sync to Recording by sound, with confidence and drift correction; frame nudges (MD-5, ADR-51)
+   - [x] Clip sound in place of the microphone (MD-6)
+4. **Extras**
+   - [x] Picture push-in (MD-8)
+
+**QA:** a phone video filmed alongside a 15 min recording syncs within a frame at its start and its end; the preview holds 30 fps on the M1 with a camera clip and background removal; picture and GIF clips in MP4 and GIF exports.
+
+## M11 · Agent tools
+
+Claude Code edits recordings live in the editor through a local MCP server (PRD §5.15, ADR-52, [AGENT-TOOLS.md](AGENT-TOOLS.md)).
+
+1. **Bridge**
+   - [x] `AgentTools` module: wire types, tool schemas, input checks
+   - [x] `pankapture-mcp` helper in `Contents/Helpers`: MCP over stdio, local socket with a peer check, opens the app when needed (AG-1)
+   - [x] Settings ▸ Agents: on or off, Add to Claude Code, configuration for other clients (AG-2)
+2. **Tools**
+   - [x] Read: recordings, edit state, transcript, activity, frames, contact sheet (AG-3)
+   - [x] Edit: every editor feature through the editor's edit funnel, one undo step per call; agent indicator with Stop (AG-4, AG-5)
+   - [x] Save; export with progress (AG-6). Sharing behind an in-app confirmation moves to M12, with the site
+   - [x] Plain-language refusals (AG-7)
+3. **Plugin**
+   - [x] Claude Code plugin with an editing skill, in `agents/claude-code/` (marketplace in `agents/`)
+
+**QA:** Claude Code tightens a real 10 min recording, adds zooms and captions, and exports it; every step undoes from the Edit menu; after Stop, the next call is refused.
+
+## M12 · Chapters and sharing
+
+Chapters and covers made on the Mac, an HLS upload, and an owner-only site on Cloudflare (PRD §5.16–5.17, ADR-53–ADR-55, [SHARING.md](SHARING.md)).
+
+**Before M12:** benchmark encoding every version on the M4 Pro (SHARING §9); create the Cloudflare and Neon accounts.
+
+1. **In the app**
+   - [x] Chapters, title and summary (CH-1, CH-2, AI-9); chapters in MP4s (CH-3); cover template (CH-4)
+   - [x] Every version in one pass, scrub previews, captions, the download MP4 (SH-2, SH-8)
+   - [x] Connect a site and keep a device token (SH-1); an upload queue that resumes (SH-3); access settings (SH-4); update in place (SH-5)
+   - [x] History badges and actions (SH-6); comment notifications (SH-7); upload and comments in the agent tools (AG-6, AG-8)
+   - Differences from the plan: uploads start once every version is encoded (the manifest needs each file's hash), though the link is copied at once; share records live in `shares.json`, not the library index; publishing lives in the Export sheet (Publish to Site) rather than a separate toolbar button, thumbnail button or history item, so nothing uploads unless the person picks it there; progress shows in the editor and the menu bar (ADR-54, as built).
+2. **Site** (`web/`)
+   - [x] Workers app, R2 bucket, Neon schema, owner sign-in with sign-up closed (WEB-1)
+   - [x] Upload API with presigned URLs; media served only with a signed cookie (WEB-9)
+   - [x] Videos page (WEB-2); watch page and player (WEB-3, WEB-4); access (WEB-5); comments (WEB-6); download (WEB-7); link previews (WEB-8)
+   - [x] `web.yml` workflow: checks on pull requests, deploy on `main`; the Mac release ignores `web/**` (ADR-55)
+   - Built and tested locally: PGlite stands in for Neon and a local upload route for R2, with unit and API tests and a smoke script against the dev server. Not yet done: the Cloudflare and Neon accounts, the first deploy, and a check of the player in real browsers and on a phone.
+
+**QA:** share a 15 min 4K recording: the link plays at 1080p while the rest uploads; an invited-only video opens only with a personal link; password and expiry; a comment from a phone; download; the bill after the first month.

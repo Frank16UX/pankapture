@@ -1,0 +1,26 @@
+// Cloudflare Worker for the sharing site (SHARING.md §10).
+// Secrets are never in this file: set them with `wrangler secret put <NAME>`
+// (see README.md). Locally, `next dev` emulates the R2 binding in .wrangler/.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pankapture-share",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "pankapture-media"
+    }
+  ],
+  "vars": {
+    "R2_BUCKET_NAME": "pankapture-media"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

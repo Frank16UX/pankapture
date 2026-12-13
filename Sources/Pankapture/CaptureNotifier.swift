@@ -1,6 +1,7 @@
 import AppCore
 import AppKit
 import Capture
+import Sharing
 import UserNotifications
 
 /// Native confirmation after a capture: "Screenshot saved" with Open and
@@ -14,6 +15,9 @@ final class CaptureNotifier: NSObject {
         static let copiedCategory = "capture.copied"
         static let recordingCategory = "recording.saved"
         static let updateCategory = "update.ready"
+        static let commentCategory = "share.comment"
+        static let timeKey = "time"
+        static let linkKey = "link"
         static let restart = "update.restart"
         static let open = "capture.open"
         static let reveal = "capture.reveal"
@@ -26,6 +30,9 @@ final class CaptureNotifier: NSObject {
     /// Opens a recording in the video editor (clicking a "Recording saved"
     /// notification, or its Edit action).
     var onEditRecording: ((URL) -> Void)?
+
+    /// Opens a recording at a comment's moment, in seconds of the edit (SH-7).
+    var onShowComment: ((URL, Double) -> Void)?
 
     private func edit(_ url: URL) {
         if let onEditRecording { onEditRecording(url) } else { NSWorkspace.shared.open(url) }
@@ -43,6 +50,7 @@ final class CaptureNotifier: NSObject {
             UNNotificationCategory(identifier: ID.recordingCategory, actions: [edit, reveal], intentIdentifiers: []),
             UNNotificationCategory(identifier: ID.copiedCategory, actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: ID.updateCategory, actions: [restart], intentIdentifiers: []),
+            UNNotificationCategory(identifier: ID.commentCategory, actions: [], intentIdentifiers: []),
         ])
     }
 
@@ -130,6 +138,28 @@ final class CaptureNotifier: NSObject {
         }
     }
 
+    /// New comments on a shared video (PRD SH-7). Not tied to the capture
+    /// setting: the owner asked for them by sharing.
+    func notifyComments(_ comments: [SharedComment], record: ShareRecord) {
+        guard let first = comments.sorted(by: { $0.createdAt < $1.createdAt }).first else { return }
+        let content = UNMutableNotificationContent()
+        content.title = comments.count == 1 ? "New comment on “\(record.title)”" : "\(comments.count) new comments on “\(record.title)”"
+        content.body = "\(first.authorName) at \(Self.clock(first.time)): \(first.body.prefix(200))"
+        content.categoryIdentifier = ID.commentCategory
+        content.threadIdentifier = record.videoID
+        content.userInfo = [ID.fileKey: record.recording, ID.timeKey: first.time, ID.linkKey: record.url.absoluteString]
+        let request = UNNotificationRequest(identifier: "comment-\(first.id)", content: content, trigger: nil)
+        Task {
+            guard await authorize() else { return }
+            try? await center.add(request)
+        }
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded(.down))
+        return total >= 3600 ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60) : String(format: "%d:%02d", total / 60, total % 60)
+    }
+
     private func authorize() async -> Bool {
         let settings = await center.notificationSettings()
         switch settings.authorizationStatus {
@@ -171,6 +201,21 @@ extension CaptureNotifier: UNUserNotificationCenterDelegate {
             await MainActor.run {
                 // Restart installs right away; clicking the banner shows the details.
                 if action == ID.restart { UpdateController.shared.restart() } else { SettingsWindow.show(tab: .updates) }
+            }
+            return
+        }
+        if response.notification.request.content.categoryIdentifier == ID.commentCategory {
+            let info = response.notification.request.content.userInfo
+            let path = info[ID.fileKey] as? String
+            let time = info[ID.timeKey] as? Double ?? 0
+            let link = (info[ID.linkKey] as? String).flatMap(URL.init(string:))
+            await MainActor.run {
+                // The recording at the comment's moment; its site page if it's gone.
+                if let path, FileManager.default.fileExists(atPath: path), let show = CaptureNotifier.shared.onShowComment {
+                    show(URL(fileURLWithPath: path), time)
+                } else if let link {
+                    NSWorkspace.shared.open(link)
+                }
             }
             return
         }

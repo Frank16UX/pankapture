@@ -1,3 +1,4 @@
+import AgentTools
 import AppCore
 import AppKit
 import Carbon.HIToolbox
@@ -39,11 +40,37 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
     /// Opens `url` in an editor window, or brings its existing window forward.
     /// Activates the app, since Pankapture is normally an accessory (menu bar) app.
     public func open(url: URL) {
+        open(url: url, activates: true)
+    }
+
+    /// Opens `url` with the Export sheet set to publish (PRD SH-5, history's
+    /// Update Published Video).
+    public func publish(url: URL) {
+        open(url: url, activates: true)
+        guard let model = entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model else { return }
+        model.exportTarget = .site
+        model.isShowingExportSheet = true
+    }
+
+    /// Opens `url` with the playhead at `time`, in seconds of the edit: a
+    /// comment's moment (PRD SH-7).
+    public func open(url: URL, atEditedTime time: Double) {
+        open(url: url, activates: true)
+        entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.showMoment(time)
+    }
+
+    /// `activates` false: an agent opened it (AG-3). The window comes up
+    /// without taking focus from what the person is doing.
+    private func open(url: URL, activates: Bool) {
         // A recording with a webcam track is edited from its layered
         // original; the save folder has the composited copy (ADR-25).
         let key = AppPaths.editableRecording(for: url).standardizedFileURL
         if let entry = entries[key] {
-            show(entry.window)
+            if activates {
+                show(entry.window)
+            } else if !entry.window.isVisible {
+                entry.window.orderFrontRegardless()
+            }
             return
         }
         let signpost = Log.signposter.beginInterval("openVideoEditor")
@@ -81,7 +108,7 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
 
         model.onUnsavedChangesChanged = { [weak window] edited in window?.isDocumentEdited = edited }
         entries[key] = Entry(window: window, model: model, keyMonitor: installKeyMonitor(window: window, model: model))
-        show(window)
+        if activates { show(window) } else { window.orderFrontRegardless() }
         if !model.isEditorMounted { mountEditor(model) }
         Log.editor.info("Editor opened for \(key.lastPathComponent, privacy: .public)")
     }
@@ -124,6 +151,56 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         Self.isEditorWarm = true
         let elapsed = ContinuousClock.now - start
         Log.editor.info("Video editor warmed up in \(elapsed.formatted(.units(allowed: [.milliseconds])), privacy: .public)")
+    }
+
+    // MARK: Agent tools (PRD §5.15, ADR-52)
+
+    /// Runs an agent's tool call on the editor for `url`: opens it without
+    /// taking focus when it isn't open, waits for the recording to load,
+    /// and checks the arguments before anything changes (AG-7). Errors
+    /// come back as the result. `list_recordings` is the app's, not an
+    /// editor's.
+    public func performAgentCall(_ call: AgentCall, recording url: URL,
+                                 progress: @escaping @Sendable (AgentProgress) -> Void) async -> AgentToolResult {
+        guard let tool = AgentToolCatalog.tool(named: call.tool), tool.needsRecording else {
+            return AgentToolResult(error: AgentError(.unsupported, "\(call.tool) isn't an editor tool."))
+        }
+        let arguments: AgentArguments
+        do {
+            arguments = try AgentArguments.checked(call.arguments, for: tool)
+        } catch {
+            return AgentToolResult(error: error as? AgentError ?? AgentError(.invalidArgument, error.localizedDescription))
+        }
+        guard FileManager.default.fileExists(atPath: AppPaths.editableRecording(for: url).path) else {
+            return AgentToolResult(error: AgentError(.notFound, "id: the recording's file isn't there any more."))
+        }
+        // Stop refuses every call, so an agent can't bring a stopped editor forward either.
+        if entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.isAgentStopped == true {
+            return AgentToolResult(error: VideoEditorModel.agentStoppedError)
+        }
+        let focus = tool.name == "open_editor" && arguments.bool("focus") == true
+        open(url: url, activates: focus)
+        let model: VideoEditorModel
+        switch await loadedModel(for: AppPaths.editableRecording(for: url).standardizedFileURL) {
+        case let .success(loaded): model = loaded
+        case let .failure(error): return AgentToolResult(error: error)
+        }
+        if tool.name == "open_editor" {
+            return AgentToolResult("The editor for \(url.deletingPathExtension().lastPathComponent) is open\(focus ? " and in front" : "").")
+        }
+        return await model.runAgentCall(tool, arguments, progress: progress)
+    }
+
+    /// The editor's model once its recording has loaded.
+    private func loadedModel(for key: URL) async -> Result<VideoEditorModel, AgentError> {
+        let deadline = ContinuousClock.now + .seconds(60)
+        while true {
+            guard let model = entries[key]?.model else { return .failure(AgentError(.failed, "The editor was closed.")) }
+            if model.media != nil { return .success(model) }
+            if let error = model.loadError { return .failure(AgentError(.failed, "The recording couldn't be opened: \(error)")) }
+            guard ContinuousClock.now < deadline else { return .failure(AgentError(.failed, "The recording took too long to open.")) }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     /// The window and model editing `url` (internal: tests and diagnostics).
@@ -231,7 +308,12 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "z": model.undo()
             case "s": model.save()
             case "x": model.cutSelection()
-            case "e": if model.media != nil { model.isShowingExportSheet = true }
+            case "e":
+                if model.media != nil {
+                    model.exportTarget = .file
+                    model.isShowingExportSheet = true
+                }
+            case "i": if model.media != nil { model.showImportPanel() }
             case "w": window.performClose(nil)
             default: return false
             }
@@ -244,6 +326,15 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         // ⌘+ arrives with Shift on most layouts.
         if flags == [.command, .shift], key == "+" || key == "=" {
             model.zoomTimeline(by: 1.5)
+            return true
+        }
+        // ⌥← / ⌥→ move the selected clip's content a frame (MD-5).
+        if flags == .option, model.selectedClipID != nil {
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: model.nudgeSelectedClip(frames: -1)
+            case kVK_RightArrow: model.nudgeSelectedClip(frames: 1)
+            default: return false
+            }
             return true
         }
         guard flags.subtracting(.shift).isEmpty else { return false }
@@ -265,6 +356,7 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
             case "k": model.pause()
             case "l": model.playFaster()
             case "z": model.addZoomAtPlayhead()
+            case "m": model.addChapterAtPlayhead()
             case "s": model.splitAtPlayhead()
             case "[": model.setSelectedEdgeToPlayhead(start: true)
             case "]": model.setSelectedEdgeToPlayhead(start: false)

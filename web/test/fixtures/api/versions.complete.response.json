@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "status": "uploading",
+  "active": true,
+  "renditions": [{ "name": "1080p", "ready": true }],
+  "uploaded": 4,
+  "total": 5,
+  "rejected": [{ "path": "captions/en.vtt", "reason": "missing" }]
+}
