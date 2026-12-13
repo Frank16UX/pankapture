@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chaptersToText, parseChaptersText } from "@/lib/chapters-text";
+import { commentPage } from "@/lib/comments";
+import type { Comment } from "@/lib/db/schema";
 import { formatTime, spokenTime } from "@/lib/format";
 import { r2Signer, localSigner, verifyLocalUpload } from "@/lib/media/uploads";
 import { addressKey, clientAddress, hit, LIMITS, pruneRateLimits } from "@/lib/ratelimit";
@@ -112,6 +114,28 @@ describe("content security policy", () => {
     expect(csp).toContain("media-src 'self' blob:");
     expect(csp).not.toMatch(/https?:\/\//);
     expect(contentSecurityPolicy("n", true)).toContain("'unsafe-eval'");
+  });
+});
+
+describe("comment polling pages", () => {
+  const at = (ms: number, id = String(ms)) => ({ id, createdAt: new Date(ms) }) as Comment;
+  const until = new Date(10_000);
+
+  it("polls on from serverTime when the page isn't full", () => {
+    const rows = [at(1), at(2)];
+    expect(commentPage(rows, 3, until)).toEqual({ rows, cursor: until });
+  });
+
+  it("stops a full page before its last moment, so nothing past the limit is skipped", () => {
+    // Two comments share the last moment: both come in the next poll.
+    const page = commentPage([at(1), at(2), at(5, "a"), at(5, "b")], 4, until);
+    expect(page.rows.map((c) => c.id)).toEqual(["1", "2"]);
+    expect(page.cursor).toEqual(new Date(4));
+  });
+
+  it("moves on when a whole page is one moment", () => {
+    const rows = [at(7, "a"), at(7, "b")];
+    expect(commentPage(rows, 2, until)).toEqual({ rows, cursor: new Date(7) });
   });
 });
 

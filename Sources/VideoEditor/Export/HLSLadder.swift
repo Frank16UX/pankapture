@@ -296,7 +296,10 @@ public final class HLSLadderEncoder: @unchecked Sendable {
         var audioDone = pendingAudio == nil
 
         let duration = max(edit.duration, 0.001)
-        var previewFrames: [CGImage] = []
+        let previewSheets = previews.map {
+            PreviewSheetWriter(options: $0, folder: directory.appendingPathComponent("previews", isDirectory: true),
+                               duration: duration, onFile: onFile)
+        }
         var nextPreview = 0.0
         while let frame = videoOutput.copyNextSampleBuffer() {
             if cancelled { throw CancellationError() }
@@ -320,8 +323,8 @@ public final class HLSLadderEncoder: @unchecked Sendable {
             }
             for rung in rungs { try drain(rung, untilBacklogBelow: 6) }
 
-            if let previews, seconds + 1e-4 >= nextPreview {
-                if let image = thumbnail(pixels, width: previews.width) { previewFrames.append(image) }
+            if let previews, let previewSheets, seconds + 1e-4 >= nextPreview {
+                if let image = thumbnail(pixels, width: previews.width) { try previewSheets.add(image) }
                 nextPreview += previews.interval
             }
             progress(min(0.99, seconds / duration))
@@ -354,7 +357,7 @@ public final class HLSLadderEncoder: @unchecked Sendable {
                 codecs: rung.codec + (audioFormat == nil ? "" : ",mp4a.40.2"), segmentDurations: durations
             )
         }
-        if let previews, !previewFrames.isEmpty { try writePreviews(previewFrames, options: previews, duration: duration) }
+        try previewSheets?.finish()
         progress(1)
         return renditions
     }
@@ -588,39 +591,70 @@ public final class HLSLadderEncoder: @unchecked Sendable {
         return ciContext.createCGImage(scaled, from: scaled.extent.integral)
     }
 
-    /// `previews/sprite-N.jpg` sheets and `previews/thumbnails.vtt`.
-    private func writePreviews(_ frames: [CGImage], options: PreviewOptions, duration: Double) throws {
-        let folder = directory.appendingPathComponent("previews", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let tileWidth = options.width
-        let tileHeight = frames[0].height
-        let perSheet = options.columns * options.rows
-        var vtt = "WEBVTT\n"
-        for (sheetIndex, start) in stride(from: 0, to: frames.count, by: perSheet).enumerated() {
-            let sheetFrames = Array(frames[start..<min(frames.count, start + perSheet)])
-            let columns = min(options.columns, sheetFrames.count)
-            let rows = (sheetFrames.count + columns - 1) / columns
-            guard let context = CGContext(data: nil, width: columns * tileWidth, height: rows * tileHeight, bitsPerComponent: 8,
-                                          bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-            else { throw Failure.encoding("the previews couldn't be drawn") }
-            let name = "sprite-\(sheetIndex + 1).jpg"
-            for (index, frame) in sheetFrames.enumerated() {
-                let x = index % columns * tileWidth, y = index / columns * tileHeight
-                context.draw(frame, in: CGRect(x: x, y: rows * tileHeight - y - tileHeight, width: tileWidth, height: tileHeight))
-                let begin = Double(start + index) * options.interval
-                let end = min(duration, begin + options.interval)
-                vtt += "\n\(ChapterFiles.timestamp(begin)) --> \(ChapterFiles.timestamp(end))\n\(name)#xywh=\(x),\(y),\(tileWidth),\(tileHeight)\n"
-            }
-            guard let sheet = context.makeImage(), let jpeg = CoverRenderer.jpeg(sheet, quality: 0.7) else {
-                throw Failure.encoding("the previews couldn't be encoded")
-            }
-            let url = folder.appendingPathComponent(name)
-            try jpeg.write(to: url)
-            onFile(ShareFile(path: "previews/\(name)", url: url))
-        }
+}
+
+/// Tiles scrub previews into `previews/sprite-N.jpg` sheets as they arrive
+/// and indexes them in `previews/thumbnails.vtt`. Each sheet is written once
+/// it's full, so a long video holds one sheet of frames at a time, not all
+/// of them (a four-hour recording has about 2,900).
+final class PreviewSheetWriter {
+    private let options: PreviewOptions
+    private let folder: URL
+    private let duration: Double
+    private let onFile: @Sendable (ShareFile) -> Void
+    private var pending: [CGImage] = []
+    private var sheetCount = 0
+    private var vtt = "WEBVTT\n"
+
+    private var perSheet: Int { max(1, options.columns * options.rows) }
+
+    init(options: PreviewOptions, folder: URL, duration: Double, onFile: @escaping @Sendable (ShareFile) -> Void) {
+        self.options = options
+        self.folder = folder
+        self.duration = duration
+        self.onFile = onFile
+    }
+
+    func add(_ frame: CGImage) throws {
+        pending.append(frame)
+        if pending.count >= perSheet { try writeSheet() }
+    }
+
+    /// Writes the last, partial sheet and the index. Nothing without frames.
+    func finish() throws {
+        if !pending.isEmpty { try writeSheet() }
+        guard sheetCount > 0 else { return }
         let index = folder.appendingPathComponent("thumbnails.vtt")
         try vtt.write(to: index, atomically: true, encoding: .utf8)
         onFile(ShareFile(path: "previews/thumbnails.vtt", url: index))
+    }
+
+    private func writeSheet() throws {
+        if sheetCount == 0 { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let start = sheetCount * perSheet
+        let tileWidth = options.width
+        let tileHeight = pending[0].height
+        let columns = min(options.columns, pending.count)
+        let rows = (pending.count + columns - 1) / columns
+        guard let context = CGContext(data: nil, width: columns * tileWidth, height: rows * tileHeight, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { throw HLSLadderEncoder.Failure.encoding("the previews couldn't be drawn") }
+        let name = "sprite-\(sheetCount + 1).jpg"
+        for (index, frame) in pending.enumerated() {
+            let x = index % columns * tileWidth, y = index / columns * tileHeight
+            context.draw(frame, in: CGRect(x: x, y: rows * tileHeight - y - tileHeight, width: tileWidth, height: tileHeight))
+            let begin = Double(start + index) * options.interval
+            let end = min(duration, begin + options.interval)
+            vtt += "\n\(ChapterFiles.timestamp(begin)) --> \(ChapterFiles.timestamp(end))\n\(name)#xywh=\(x),\(y),\(tileWidth),\(tileHeight)\n"
+        }
+        guard let sheet = context.makeImage(), let jpeg = CoverRenderer.jpeg(sheet, quality: 0.7) else {
+            throw HLSLadderEncoder.Failure.encoding("the previews couldn't be encoded")
+        }
+        let url = folder.appendingPathComponent(name)
+        try jpeg.write(to: url)
+        onFile(ShareFile(path: "previews/\(name)", url: url))
+        pending.removeAll(keepingCapacity: true)
+        sheetCount += 1
     }
 }

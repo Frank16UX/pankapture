@@ -3,7 +3,15 @@
 // in one place and the tests can drive it without a server.
 import { and, eq, isNull } from "drizzle-orm";
 import { verifyOwnerCredentials } from "../auth";
-import { COMMENT_SETTLE_MS, commentJson, listOwnerComments, listVideoComments } from "../comments";
+import {
+  COMMENT_SETTLE_MS,
+  commentJson,
+  commentPage,
+  listOwnerComments,
+  listVideoComments,
+  OWNER_COMMENT_LIMIT,
+  VIDEO_COMMENT_LIMIT,
+} from "../comments";
 import { randomBytes, randomId, sha256Hex, toBase64Url } from "../crypto";
 import { device, type Device, type Video } from "../db/schema";
 import type { Deps } from "../deps";
@@ -222,16 +230,18 @@ const videoComments: Handler = async (ctx) => {
   const owner = await requireDevice(ctx);
   const row = await requireVideo(ctx, owner);
   const serverTime = settledTime(ctx.deps);
-  const rows = await listVideoComments(ctx.deps.db, row.id, { since: sinceParam(ctx.url), until: serverTime });
-  return json({ comments: rows.map(commentJson), serverTime: iso(serverTime) });
+  const found = await listVideoComments(ctx.deps.db, row.id, { since: sinceParam(ctx.url), until: serverTime });
+  const page = commentPage(found, VIDEO_COMMENT_LIMIT, serverTime);
+  return json({ comments: page.rows.map(commentJson), serverTime: iso(page.cursor) });
 };
 
 const allComments: Handler = async (ctx) => {
   const owner = await requireDevice(ctx);
   const serverTime = settledTime(ctx.deps);
-  const rows = await listOwnerComments(ctx.deps.db, owner.userId, { since: sinceParam(ctx.url), until: serverTime });
+  const found = await listOwnerComments(ctx.deps.db, owner.userId, { since: sinceParam(ctx.url), until: serverTime });
+  const page = commentPage(found, OWNER_COMMENT_LIMIT, serverTime);
   upkeep(ctx.deps);
-  return json({ comments: rows.map(commentJson), serverTime: iso(serverTime) });
+  return json({ comments: page.rows.map(commentJson), serverTime: iso(page.cursor) });
 };
 
 // ---------------------------------------------------------------------------

@@ -55,9 +55,28 @@ export function commentJson(row: Comment): CommentJson {
   };
 }
 
+/** Most comments one poll returns, per video and across the owner's videos. */
+export const VIDEO_COMMENT_LIMIT = 2000;
+export const OWNER_COMMENT_LIMIT = 500;
+
+/**
+ * One poll's comments and the `serverTime` to send as `since` next. A full
+ * page may have more comments after it, so it ends just before its last
+ * moment: the comments from there on come in the next poll instead of being
+ * skipped. `rows` are oldest first, as the list functions return them.
+ */
+export function commentPage(rows: Comment[], limit: number, until: Date): { rows: Comment[]; cursor: Date } {
+  if (rows.length < limit) return { rows, cursor: until };
+  const last = rows[rows.length - 1]!.createdAt.getTime();
+  const kept = rows.filter((row) => row.createdAt.getTime() < last);
+  // A whole page written in one millisecond: go on past it rather than stall.
+  if (kept.length === 0) return { rows, cursor: new Date(last) };
+  return { rows: kept, cursor: new Date(last - 1) };
+}
+
 export async function listVideoComments(db: Db, videoId: string, window: CommentWindow = {}): Promise<Comment[]> {
   const conditions = [eq(comment.videoId, videoId), isNull(comment.deletedAt), ...windowConditions(window)];
-  return db.select().from(comment).where(and(...conditions)).orderBy(asc(comment.createdAt)).limit(2000);
+  return db.select().from(comment).where(and(...conditions)).orderBy(asc(comment.createdAt)).limit(VIDEO_COMMENT_LIMIT);
 }
 
 /** New comments on every video of the owner (SH-7). */
@@ -69,7 +88,7 @@ export async function listOwnerComments(db: Db, ownerId: string, window: Comment
     .innerJoin(video, eq(comment.videoId, video.id))
     .where(and(...conditions))
     .orderBy(asc(comment.createdAt))
-    .limit(500);
+    .limit(OWNER_COMMENT_LIMIT);
   return rows.map((r) => r.comment);
 }
 

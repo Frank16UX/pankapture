@@ -136,7 +136,7 @@ Claude Code ──stdio (MCP, JSON-RPC 2.0)──▶ pankapture-mcp ──Unix s
 |---|---|---|
 | `export` | `format` (`mp4`, `gif`), `preset?` (`sharing`, `high`, …), `resolution?`, `fps?`, `burn_captions?`, `path?` | Returns the file's path (progress). No confirmation (AG-6) |
 | `share` | `id`, `title?`, `summary?`, `access?` (`link`, `invited`), `invitees?` (names), `allow_download?`, `allow_comments?`, `highest?` (`2160p`, `1440p`, `1080p`) | **Asks the person in the app**, then returns the link as soon as it exists while the versions upload. `invitees` makes it invite-only and returns one personal link per name; nothing is sent to anyone. Passwords are set only in the app, so no secret passes through the agent |
-| `update_share` | `id`, `title?`, `summary?`, `access?`, `allow_download?`, `allow_comments?`, `remove_password?`, `expires_in_days?` (0 removes it) | Changes the page without uploading again. **Asks the person in the app** when who can watch changes (access, password, expiry) |
+| `update_share` | `id`, `title?`, `summary?`, `access?`, `allow_download?`, `allow_comments?`, `remove_password?`, `expires_in_days?` (0 removes it) | Changes the page without uploading again. **Asks the person in the app** when access, password, expiry, download or comments change; title and summary change without asking |
 | `get_comments` | `id`, `since?` (ISO 8601) | The link, upload progress, and comments in edited seconds; comments on an earlier version say `earlier_version` (AG-8) |
 
 ## 6. Safety

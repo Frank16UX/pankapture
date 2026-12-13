@@ -141,4 +141,47 @@ struct HLSLadderTests {
         #expect(SharePackageBuilder.primaryRendition(["720p", "480p"]) == "720p")
         #expect(SharePackageBuilder.primaryRendition(["1440p"]) == "1440p")
     }
+
+    /// Scrub previews are written a sheet at a time as frames come in, not
+    /// all at the end, and the index points each moment at its sheet.
+    @Test func previewSheetsAreWrittenAsTheyFill() throws {
+        let directory = try TestMovie.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var options = PreviewOptions()
+        options.width = 16
+        options.columns = 2
+        options.rows = 1
+        let files = Mutex<[String]>([])
+        let writer = PreviewSheetWriter(options: options, folder: directory.appendingPathComponent("previews"), duration: 12,
+                                        onFile: { file in files.withLock { $0.append(file.path) } })
+        func frame() throws -> CGImage {
+            let context = try #require(CGContext(data: nil, width: 16, height: 9, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue))
+            return try #require(context.makeImage())
+        }
+
+        try writer.add(frame())
+        #expect(files.withLock { $0 }.isEmpty)
+        try writer.add(frame())
+        // The first sheet is out as soon as it's full.
+        #expect(files.withLock { $0 } == ["previews/sprite-1.jpg"])
+        try writer.add(frame())
+        try writer.finish()
+        #expect(files.withLock { $0 } == ["previews/sprite-1.jpg", "previews/sprite-2.jpg", "previews/thumbnails.vtt"])
+
+        let vtt = try String(contentsOf: directory.appendingPathComponent("previews/thumbnails.vtt"), encoding: .utf8)
+        #expect(vtt.contains("00:00:05.000 --> 00:00:10.000\nsprite-1.jpg#xywh=16,0,16,9"))
+        #expect(vtt.contains("00:00:10.000 --> 00:00:12.000\nsprite-2.jpg#xywh=0,0,16,9"))
+    }
+
+    @Test func noPreviewFramesWriteNothing() throws {
+        let directory = try TestMovie.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = Mutex<[String]>([])
+        let writer = PreviewSheetWriter(options: PreviewOptions(), folder: directory.appendingPathComponent("previews"), duration: 1,
+                                        onFile: { file in files.withLock { $0.append(file.path) } })
+        try writer.finish()
+        #expect(files.withLock { $0 }.isEmpty)
+    }
 }
