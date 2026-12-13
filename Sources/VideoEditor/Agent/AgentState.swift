@@ -159,16 +159,23 @@ extension VideoEditorModel {
         }
     }
 
+    /// Most words `search_transcript` looks for at once.
+    static let searchWordLimit = 50
+
     func searchTranscript(_ text: String, progress: @escaping AgentProgressHandler) async throws -> AgentToolResult {
         let words = try await agentTranscriptOrTranscribe(progress: progress).words
         let query = text.split(whereSeparator: \.isWhitespace).map { TranscriptWord.bare(String($0)) }.filter { !$0.isEmpty }
         guard !query.isEmpty else { throw AgentError.invalid("text", "give at least one word.") }
+        // Each position compares up to `query.count` words: a short phrase keeps the search linear.
+        guard query.count <= Self.searchWordLimit else {
+            throw AgentError.invalid("text", "search for at most \(Self.searchWordLimit) words.")
+        }
         let bare = words.map(\.bare)
         let timeline = editedTime.timeline
         var matches: [JSONValue] = []
         var index = 0
         while index + query.count <= bare.count, matches.count < 100 {
-            guard Array(bare[index..<(index + query.count)]) == query else {
+            guard bare[index..<(index + query.count)].elementsEqual(query) else {
                 index += 1
                 continue
             }

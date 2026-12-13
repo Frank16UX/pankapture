@@ -84,6 +84,16 @@ struct AgentToolCatalogTests {
         #expect(12.34567.agentText == "12.346")
         #expect(4.0.agentText == "4")
     }
+
+    /// An agent can send any number; formatting or converting it must not trap.
+    @Test func hugeNumbersDontCrash() {
+        #expect(1e30.agentText == "1e+30")
+        #expect((-1e300).agentText == "-1e+300")
+        #expect(!1e30.clockText.isEmpty)
+        #expect(1e30.clampedInt == .max)
+        #expect((-1e30).clampedInt == .min)
+        #expect((-3.7).clampedInt == -3)
+    }
 }
 
 @Suite("MCP session")

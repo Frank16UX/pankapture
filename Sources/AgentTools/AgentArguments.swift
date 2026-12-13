@@ -37,7 +37,8 @@ public struct AgentArguments: Sendable {
         return value
     }
 
-    public func integer(_ key: String) -> Int? { number(key).map { Int($0) } }
+    /// Clamped, so a huge number is out of range rather than a crash.
+    public func integer(_ key: String) -> Int? { number(key)?.clampedInt }
 
     public func bool(_ key: String) -> Bool? { json[key]?.boolValue }
 
@@ -131,12 +132,23 @@ extension Double {
     /// Seconds and other numbers as an agent reads them: at most 3 decimals.
     public var agentText: String {
         let rounded = (self * 1000).rounded() / 1000
-        return rounded == rounded.rounded() ? String(Int64(rounded)) : String(rounded)
+        // Agents can send any number; past 1e15 it's written as a Double
+        // (`Int64(_:)` traps outside its range).
+        return rounded == rounded.rounded() && abs(rounded) < 1e15 ? String(Int64(rounded)) : String(rounded)
+    }
+
+    /// The number as an `Int`, toward zero, clamped to `Int`'s range; 0
+    /// when it isn't a number. `Int(_:)` traps on what an agent may send.
+    public var clampedInt: Int {
+        guard !isNaN else { return 0 }
+        if self >= Double(Int.max) { return .max }
+        if self <= Double(Int.min) { return .min }
+        return Int(self)
     }
 
     /// A time as the editor shows it, like 4:58 or 1:02:03.
     public var clockText: String {
-        let total = Int(max(0, self).rounded(.down))
+        let total = max(0, self).rounded(.down).clampedInt
         let hours = total / 3600, minutes = (total % 3600) / 60, seconds = total % 60
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, seconds) : String(format: "%d:%02d", minutes, seconds)
     }

@@ -15,12 +15,13 @@ extension VideoEditorModel {
     /// How long the indicator stays after an agent's last call.
     static let agentPresenceLinger: Duration = .seconds(20)
 
+    /// Every call to an editor whose Stop is pressed, `open_editor` included, fails with this.
+    static let agentStoppedError = AgentError(.stopped, "The person pressed Stop in this editor. Ask them before going on; they can press Resume.")
+
     /// Runs one agent call with the indicator up, unless the person pressed
     /// Stop. Errors come back as the result, never thrown.
     func runAgentCall(_ tool: AgentTool, _ arguments: AgentArguments, progress: @escaping AgentProgressHandler) async -> AgentToolResult {
-        guard !isAgentStopped else {
-            return AgentToolResult(error: AgentError(.stopped, "The person pressed Stop in this editor. Ask them before going on; they can press Resume."))
-        }
+        guard !isAgentStopped else { return AgentToolResult(error: Self.agentStoppedError) }
         agentPresenceTask?.cancel()
         isAgentPresent = true
         agentActivity = tool.title
@@ -219,7 +220,7 @@ extension VideoEditorModel {
             let words = try requireTranscript().words
             for (index, value) in wordRanges.enumerated() {
                 let field = "word_ranges[\(index)]"
-                let range = try wordRange(Int(value["from_word"]?.numberValue ?? -1), Int(value["to_word"]?.numberValue ?? -1), in: words, field: field)
+                let range = try wordRange((value["from_word"]?.numberValue ?? -1).clampedInt, (value["to_word"]?.numberValue ?? -1).clampedInt, in: words, field: field)
                 guard let span = Self.sourceRange(ofWords: range, in: words) else { throw AgentError.invalid(field, "covers no words.") }
                 ranges.append(span)
             }
