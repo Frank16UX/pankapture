@@ -174,6 +174,10 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
         guard FileManager.default.fileExists(atPath: AppPaths.editableRecording(for: url).path) else {
             return AgentToolResult(error: AgentError(.notFound, "id: the recording's file isn't there any more."))
         }
+        // Stop refuses every call, so an agent can't bring a stopped editor forward either.
+        if entries[AppPaths.editableRecording(for: url).standardizedFileURL]?.model.isAgentStopped == true {
+            return AgentToolResult(error: VideoEditorModel.agentStoppedError)
+        }
         let focus = tool.name == "open_editor" && arguments.bool("focus") == true
         open(url: url, activates: focus)
         let model: VideoEditorModel
