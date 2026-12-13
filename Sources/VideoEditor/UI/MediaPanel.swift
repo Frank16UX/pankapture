@@ -110,16 +110,18 @@ private struct SelectedClipSection: View {
                         .help("Make the clip as long as the movie allows")
                 }
             } else {
+                // A camera clip keeps the camera's shape, so it has no Fit (MD-3).
                 FittingSegmentedPicker("Shape", selection: binding(\.fit)) {
                     ForEach(MediaClip.Fit.allCases) { Text($0.title).tag($0) }
                 }
-                LabeledContent("Crossfade") {
-                    HStack {
-                        Slider(value: binding(\.crossfade), in: 0...MediaClip.maximumCrossfade, step: 0.05)
-                        Text(String(format: "%.2fs", clip.crossfade))
-                            .font(.caption.monospacedDigit())
-                            .frame(width: PK.Metrics.sliderValueWidth, alignment: .trailing)
-                    }
+            }
+            // Every clip can crossfade: a camera clip dissolves over the webcam.
+            LabeledContent("Crossfade") {
+                HStack {
+                    Slider(value: binding(\.crossfade), in: 0...MediaClip.maximumCrossfade, step: 0.05)
+                    Text(String(format: "%.2fs", clip.crossfade))
+                        .font(.caption.monospacedDigit())
+                        .frame(width: PK.Metrics.sliderValueWidth, alignment: .trailing)
                 }
             }
             if !item.isMovie {

@@ -46,12 +46,18 @@ public enum MediaLibrary {
 
         if type.conforms(to: .gif), let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 1 {
             let copy = directory.appendingPathComponent(id.uuidString).appendingPathExtension("mov")
-            try await withBlockingExecutor(label: "com.franklinperez.Pankapture.media.gif") {
-                try await GIFMovieWriter.write(source, to: copy)
+            do {
+                try await withBlockingExecutor(label: "com.franklinperez.Pankapture.media.gif") {
+                    try await GIFMovieWriter.write(source, to: copy)
+                }
+                var item = try await describeMovie(copy, id: id, name: name)
+                item.wasGIF = true
+                return item
+            } catch {
+                // A half-written movie would stay in the library forever.
+                try? FileManager.default.removeItem(at: copy)
+                throw error
             }
-            var item = try await describeMovie(copy, id: id, name: name)
-            item.wasGIF = true
-            return item
         }
         if type.conforms(to: .movie) || type.conforms(to: .video) {
             let copy = try copyIn(url, id: id)
