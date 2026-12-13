@@ -148,7 +148,7 @@ public enum AgentToolCatalog {
         AgentTool(name: "search_transcript", title: "Search Transcript",
                   description: "Where words are said: each match's times and word IDs.",
                   kind: .read, inputSchema: Schema.object([
-                      ("id", Schema.id), ("text", Schema.string("Words to find (case and punctuation ignored).")),
+                      ("id", Schema.id), ("text", Schema.string("Words to find, at most 50 (case and punctuation ignored).")),
                   ], required: ["id", "text"])),
         AgentTool(name: "get_activity", title: "Get Activity",
                   description: "What happened on screen while recording: clicks (with whether they hit an app, the menu bar, the Dock or a title bar), typing, scrolls, drags, app switches, and optionally the pointer's path. Times in edited seconds; positions 0…1 from the top left.",

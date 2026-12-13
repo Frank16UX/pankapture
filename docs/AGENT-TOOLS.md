@@ -74,7 +74,7 @@ Claude Code ──stdio (MCP, JSON-RPC 2.0)──▶ pankapture-mcp ──Unix s
 | `get_recording` | `id` | Source and edited durations, size and frame rate, tracks (system, microphone, camera), summary of edits (counts per kind), chapters, title, link |
 | `get_project` | `id` | The full edit state in edited seconds: trim, cuts, splits, speed, zooms, camera and layouts, background, audio, auto-edit suggestions, captions, media and clips, chapters, metadata |
 | `get_transcript` | `id`, `format` (`words`, `sentences`, `srt`), `include_removed?` | Words or sentences with IDs and times; removed words flagged. Transcribes first if needed (progress; macOS 26+) |
-| `search_transcript` | `id`, `text` | Matches with times and word IDs |
+| `search_transcript` | `id`, `text` (at most 50 words) | Matches with times and word IDs |
 | `get_activity` | `id`, `range?`, `pointer_hz?` (0 = none, up to 30) | Clicks with context, typing bursts, scrolls, drags, app switches, and optionally the pointer path (REC-16) |
 | `get_frame` | `id`, `time`, `layer` (`output`, `screen`, `camera`), `width?` (≤ 1280) | A PNG image |
 | `get_contact_sheet` | `id`, `range?`, `count?` (12), `width?` | One PNG grid of frames with their times |
