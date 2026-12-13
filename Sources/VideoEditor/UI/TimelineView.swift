@@ -1024,6 +1024,11 @@ private struct CameraLayoutLane: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .mask(alignment: .topLeading) { LaneMask(scale: scale) }
+        // A movie dropped on the camera's lane becomes a Camera clip (MD-2, MD-4).
+        .dropDestination(for: URL.self) { urls, location in
+            model.importMedia(urls, placeAt: scale.time(location.x), role: .camera)
+            return true
+        }
         .accessibilityLabel("Camera layouts")
     }
 

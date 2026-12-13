@@ -110,10 +110,9 @@ private struct SelectedClipSection: View {
                         .help("Make the clip as long as the movie allows")
                 }
             } else {
-                Picker("Shape", selection: binding(\.fit)) {
+                FittingSegmentedPicker("Shape", selection: binding(\.fit)) {
                     ForEach(MediaClip.Fit.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented)
                 LabeledContent("Crossfade") {
                     HStack {
                         Slider(value: binding(\.crossfade), in: 0...MediaClip.maximumCrossfade, step: 0.05)
