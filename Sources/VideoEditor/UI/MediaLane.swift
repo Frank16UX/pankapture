@@ -43,6 +43,12 @@ struct MediaLane: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .mask(alignment: .topLeading) { LaneMask(scale: scale) }
+        // Files dropped here become this lane's clips (MD-2); the timeline's
+        // own drop, elsewhere, places Screen clips.
+        .dropDestination(for: URL.self) { urls, location in
+            model.importMedia(urls, placeAt: scale.time(location.x), role: lane == .camera ? .camera : .screen)
+            return true
+        }
         .accessibilityLabel(lane == .main ? "Media clips" : "Camera clips")
     }
 

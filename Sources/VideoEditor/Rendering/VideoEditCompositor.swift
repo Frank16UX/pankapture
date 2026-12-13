@@ -64,8 +64,9 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
     }
 
     private let backdrop = Mutex<Backdrop?>(nil)
-    /// Imported pictures, decoded once (ADR-50).
-    private let pictures = Mutex<[URL: CIImage]>([:])
+    /// Imported pictures, decoded once (ADR-50): the most recently used
+    /// first, at most `pictureCacheLimit`.
+    private let pictures = Mutex<[(url: URL, image: CIImage)]>([])
     /// One per compositor: the preview and each export see their own frames in order.
     private let matteSmoother = MatteSmoother()
 
@@ -169,10 +170,20 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
     /// Largest side an imported picture is decoded at.
     static let pictureMaxPixelSize = 3840
 
-    /// An imported picture, upright, decoded once and kept for the
-    /// compositor's life (pictures are few and the preview reuses them).
+    /// Pictures kept decoded. A frame shows at most one clip per lane, so a
+    /// few cover what's on screen and its neighbors; a long export with many
+    /// stills doesn't keep them all.
+    static let pictureCacheLimit = 4
+
+    /// An imported picture, upright, decoded once while it's in use.
     private func picture(_ url: URL) -> CIImage? {
-        if let cached = pictures.withLock({ $0[url] }) { return cached }
+        let cached = pictures.withLock { cache -> CIImage? in
+            guard let index = cache.firstIndex(where: { $0.url == url }) else { return nil }
+            let entry = cache.remove(at: index)
+            cache.insert(entry, at: 0)
+            return entry.image
+        }
+        if let cached { return cached }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -180,7 +191,11 @@ final class VideoEditCompositor: NSObject, AVVideoCompositing, Sendable {
                   kCGImageSourceThumbnailMaxPixelSize: Self.pictureMaxPixelSize,
               ] as CFDictionary) else { return nil }
         let picture = CIImage(cgImage: image)
-        pictures.withLock { $0[url] = picture }
+        pictures.withLock { cache in
+            cache.removeAll { $0.url == url }
+            cache.insert((url, picture), at: 0)
+            if cache.count > Self.pictureCacheLimit { cache.removeLast(cache.count - Self.pictureCacheLimit) }
+        }
         return picture
     }
 

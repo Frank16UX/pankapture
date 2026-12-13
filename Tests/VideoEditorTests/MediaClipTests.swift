@@ -281,11 +281,14 @@ struct MediaClipCompositionTests {
         }
     }
 
+    /// Movies whose colors are checked are tagged Rec. 709, like the
+    /// recorder's files: untagged video is read differently from one Mac to
+    /// another, which turned pure green yellowish on CI.
     @Test func aScreenClipShowsInPlaceOfTheRecording() async throws {
         let directory = try TestMovie.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let recording = try await TestMovie.make(TestMovie.Spec(duration: 2, color: (0, 0, 255)), in: directory)
-        let clipURL = try await TestMovie.make(TestMovie.Spec(duration: 1, color: (0, 255, 0)), in: directory)
+        let recording = try await TestMovie.make(TestMovie.Spec(duration: 2, color: (0, 0, 255), tagsRec709: true), in: directory)
+        let clipURL = try await TestMovie.make(TestMovie.Spec(duration: 1, color: (0, 255, 0), tagsRec709: true), in: directory)
         let source = try await SourceMedia.load(url: recording)
         let (item, clipMedia) = try await importedMovie(clipURL, duration: 1)
 
@@ -299,19 +302,19 @@ struct MediaClipCompositionTests {
         #expect(edit.videoComposition?.customVideoCompositorClass != nil)
 
         let before = rgb(of: try await frame(edit, at: 0.25))(80, 45)
-        #expect(before.r > 200 && before.g < 60)
+        #expect(before.r > 200 && before.g < 60, "before the clip: \(before)")
         let during = rgb(of: try await frame(edit, at: 1))(80, 45)
-        #expect(during.g > 200 && during.r < 60)
+        #expect(during.g > 200 && during.r < 60, "during the clip: \(during)")
         let after = rgb(of: try await frame(edit, at: 1.75))(80, 45)
-        #expect(after.r > 200 && after.g < 60)
+        #expect(after.r > 200 && after.g < 60, "after the clip: \(after)")
     }
 
     /// A recording made without a webcam uses an imported camera (MD-4).
     @Test func aCameraClipWorksWithoutAWebcam() async throws {
         let directory = try TestMovie.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let recording = try await TestMovie.make(TestMovie.Spec(duration: 2, color: (0, 0, 255)), in: directory)
-        let clipURL = try await TestMovie.make(TestMovie.Spec(duration: 2, color: (255, 0, 0)), in: directory)
+        let recording = try await TestMovie.make(TestMovie.Spec(duration: 2, color: (0, 0, 255), tagsRec709: true), in: directory)
+        let clipURL = try await TestMovie.make(TestMovie.Spec(duration: 2, color: (255, 0, 0), tagsRec709: true), in: directory)
         let source = try await SourceMedia.load(url: recording)
         #expect(source.camera == nil)
         let (item, clipMedia) = try await importedMovie(clipURL, duration: 2)
