@@ -128,7 +128,7 @@ A rounded (`Radius.thumbnail`) image card with a soft shadow, sliding in from th
 A compact horizontal `pkSurface()` bar: red record dot + monospaced timer, pause, restart, mic mute, stop. It's excluded from the recording. The menu bar icon mirrors the timer.
 
 ### Settings
-A native `Settings` scene with `Form` and `.formStyle(.grouped)` (System Settings look). Tabs: General, Shortcuts, Permissions, then Screenshots, Recording, History, and AI as features land.
+A native `Settings` scene with `Form` and `.formStyle(.grouped)` (System Settings look). Tabs: General, Screenshots, Recording, Shortcuts, History, AI, Agents, Sharing, Permissions, Updates. The window is `PK.Metrics.settingsWidth` wide so every tab fits in the toolbar; widen it when a tab is added, because a tab that doesn't fit moves to an overflow menu.
 
 The AI tab is a list of the added providers, one grouped section (card) each: the name and what it offers, Remove, the key ("Saved in your Keychain" with Replace) or server URL, and Test Connection. **Add Provider…** is the tab's one prominent button and opens a sheet: a provider picker, the key or URL, and a link to get a key. A Defaults section at the end holds the same Judged by, Reasoning effort and Transcription pickers as the editor's Auto-Edit pane. Model menus list names only; the chosen model's price is the Price row under its picker (input and output per 1M tokens, or per hour of audio, and an estimate per 15-minute recording). More Models… compares prices: a sortable table (model, input, output, per 15 minutes) with search and a field for any model ID.
 
