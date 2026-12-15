@@ -36,14 +36,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # From npm, not a third-party action: the repository allows only
+      # GitHub's own and verified actions. Before setup-node, whose pnpm
+      # cache needs pnpm on the PATH.
+      - name: Install pnpm
+        run: npm install --global pnpm@11.1.3
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-
-      # From npm, not a third-party action: the repository allows only
-      # GitHub's own and verified actions.
-      - name: Install pnpm
-        run: npm install --global pnpm@11.1.3
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -73,14 +76,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # From npm, not a third-party action: the repository allows only
+      # GitHub's own and verified actions. Before setup-node, whose pnpm
+      # cache needs pnpm on the PATH.
+      - name: Install pnpm
+        run: npm install --global pnpm@11.1.3
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-
-      # From npm, not a third-party action: the repository allows only
-      # GitHub's own and verified actions.
-      - name: Install pnpm
-        run: npm install --global pnpm@11.1.3
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Install
         run: pnpm install --frozen-lockfile
