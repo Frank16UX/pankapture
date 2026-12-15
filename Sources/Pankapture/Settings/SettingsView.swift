@@ -1,3 +1,4 @@
+import DesignSystem
 import Library
 import SwiftUI
 
@@ -42,7 +43,7 @@ struct SettingsView: View {
             }
         }
         .scenePadding()
-        .frame(width: 520)
+        .frame(width: PK.Metrics.settingsWidth)
         .frame(minHeight: 380)
     }
 }

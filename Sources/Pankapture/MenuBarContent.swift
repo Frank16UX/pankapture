@@ -135,6 +135,13 @@ struct MenuBarContent: View {
             ])
         }
 
+        // Always here: the update items above appear only once a check finds one.
+        Button("Check for Updates…", systemImage: "arrow.down.circle") {
+            UpdateController.shared.check()
+            SettingsWindow.show(tab: .updates)
+        }
+        .disabled(UpdateController.shared.isBusy)
+
         Button("Settings…", systemImage: "gearshape") {
             SettingsWindow.show()
         }

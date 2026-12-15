@@ -4,3 +4,12 @@ allowBuilds:
   workerd: true
 minimumReleaseAgeExclude:
   - '@opennextjs/cloudflare@1.21.0'
+# Security fixes for packages that only come in through other packages, so
+# Dependabot can't update them. Drop each once its parents require the fix.
+overrides:
+  # Input source map contents could leak into minified output (via @opennextjs/cloudflare and vite).
+  'terser@>=5.0.0 <5.51.3': '^5.51.3'
+  # The dev server answered requests from any website (via drizzle-kit's @esbuild-kit loader).
+  'esbuild@<0.25.0': '^0.25.0'
+  # escape() matched the wrong strings; globparts could be made to explode (via eslint).
+  'minimatch@>=7.0.0 <11.0.8': '^11.0.8'
