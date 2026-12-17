@@ -330,6 +330,9 @@ public struct FrameRenderer: Sendable {
         // The picture going into the layer, upright (and the webcam mirrored).
         let webcam = frame.map { webcamUpright($0, mirrored: overlay.isMirrored) }
         var input = webcam
+        // The webcam is cut to the layer's crop (CAM-9); a clip, or a blend
+        // already cut, is only center-cropped.
+        var crop = overlay.crop
         var visibility = state.visibility
         if let clip {
             let scope = clip.clip.clip.cameraScope == .whenFull ? state.fullness : 1
@@ -339,19 +342,22 @@ public struct FrameRenderer: Sendable {
                 if weight > 0.001 {
                     // Both cropped to the layer's shape, as each is on its
                     // own, so the framing doesn't jump when the blend ends.
-                    let base = centerCropped(webcam, toAspect: rect.width / rect.height)
+                    let base = framed(webcam, overlay: overlay, aspect: rect.width / rect.height)
                     let faded = fitted(picture, in: base.extent, fit: .fill).applyingFilter("CIColorMatrix", parameters: [
                         "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(weight)),
                     ])
                     input = faded.composited(over: base).cropped(to: base.extent)
+                    crop = nil
                 }
             } else {
                 input = picture
+                crop = nil
                 if webcam == nil { visibility *= weight }
             }
         }
         guard let input, visibility > 0.001 else { return nil }
-        guard let layer = cameraLayer(input, overlay: overlay, in: rect, cornerRadius: overlay.cornerRadius(for: usual.size) * (1 - fullness),
+        guard let layer = cameraLayer(input, overlay: overlay, crop: crop, in: rect,
+                                      cornerRadius: overlay.cornerRadius(for: usual.size) * (1 - fullness),
                                       shadow: 1 - fullness, time: time, smoother: smoother) else { return nil }
         guard visibility < 0.999 else { return layer }
         let fade = CIFilter.colorMatrix()
@@ -367,26 +373,40 @@ public struct FrameRenderer: Sendable {
         return image.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -image.extent.width, y: 0))
     }
 
-    /// The camera picture (`image`, upright) filling `rect` (center-cropped
-    /// to its shape), masked to `cornerRadius`, over a soft shadow of
-    /// strength `shadow` (0…1).
-    private func cameraLayer(_ image: CIImage, overlay: CameraOverlay, in rect: CGRect, cornerRadius radius: CGFloat, shadow: CGFloat,
-                             time: Double, smoother: MatteSmoother?) -> CIImage? {
+    /// The part of the upright webcam picture shown in a layer of `aspect`
+    /// (its crop, CAM-9), moved to the origin.
+    private func framed(_ webcam: CIImage, overlay: CameraOverlay, aspect: CGFloat) -> CIImage {
+        let extent = webcam.extent
+        guard extent.width > 0, extent.height > 0, aspect > 0, aspect.isFinite else { return webcam }
+        let region = ciRegion(CameraFraming.region(crop: overlay.crop, in: extent.size, aspect: aspect, mirrored: overlay.isMirrored),
+                              height: extent.height)
+            .offsetBy(dx: extent.minX, dy: extent.minY)
+        return webcam.cropped(to: region).transformed(by: CGAffineTransform(translationX: -region.minX, y: -region.minY))
+    }
+
+    /// A top-left rect in a picture `height` tall, in Core Image's
+    /// bottom-left space.
+    private func ciRegion(_ region: CGRect, height: CGFloat) -> CGRect {
+        CGRect(x: region.minX, y: height - region.maxY, width: region.width, height: region.height)
+    }
+
+    /// The camera picture (`image`, upright at the origin) filling `rect`
+    /// (cut to `crop` and the layer's shape, CAM-9), masked to
+    /// `cornerRadius`, over a soft shadow of strength `shadow` (0…1).
+    private func cameraLayer(_ image: CIImage, overlay: CameraOverlay, crop: CGRect?, in rect: CGRect, cornerRadius radius: CGFloat,
+                             shadow: CGFloat, time: Double, smoother: MatteSmoother?) -> CIImage? {
         var image = image
         // Blur, replace, or remove the background on the upright frame, so
         // a replacement picture is never turned or mirrored.
         if let processed = CameraMatte.apply(overlay.background, to: image, quality: plan.cameraMatteQuality, smoother: smoother, time: time) {
             image = processed
         }
-        // Center-crop to the layer's aspect, then fill the layer.
+        // Cut to the crop at the layer's aspect (the middle without one),
+        // then fill the layer.
         let size = image.extent.size
         guard size.width > 0, size.height > 0 else { return nil }
         let aspect = rect.width / rect.height
-        let cropSize = size.width / size.height > aspect
-            ? CGSize(width: size.height * aspect, height: size.height)
-            : CGSize(width: size.width, height: size.width / aspect)
-        let crop = CGRect(x: (size.width - cropSize.width) / 2, y: (size.height - cropSize.height) / 2,
-                          width: cropSize.width, height: cropSize.height)
+        let crop = ciRegion(CameraFraming.region(crop: crop, in: size, aspect: aspect, mirrored: overlay.isMirrored), height: size.height)
         let scale = rect.width / crop.width
         let placed = image
             .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY)
@@ -445,17 +465,6 @@ public struct FrameRenderer: Sendable {
     }
 
     /// `image` scaled to fit or fill `rect`, centered, cropped to it.
-    /// The middle of `image` with `aspect` (width / height), moved to the origin.
-    func centerCropped(_ image: CIImage, toAspect aspect: CGFloat) -> CIImage {
-        let extent = image.extent
-        guard extent.width > 0, extent.height > 0, aspect > 0, aspect.isFinite else { return image }
-        let size = extent.width / extent.height > aspect
-            ? CGSize(width: extent.height * aspect, height: extent.height)
-            : CGSize(width: extent.width, height: extent.width / aspect)
-        let crop = CGRect(x: extent.midX - size.width / 2, y: extent.midY - size.height / 2, width: size.width, height: size.height)
-        return image.cropped(to: crop).transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
-    }
-
     func fitted(_ image: CIImage, in rect: CGRect, fit: MediaClip.Fit, scale extra: CGFloat = 1) -> CIImage {
         let extent = image.extent
         guard extent.width > 0, extent.height > 0, extent.width.isFinite, extent.height.isFinite else { return image }
