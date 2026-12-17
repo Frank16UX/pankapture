@@ -14,7 +14,7 @@ extension VideoEditorModel {
     /// The sheet's starting point: the video's title and summary, and who
     /// can watch as last shared (or the defaults).
     func shareSettingsDraft() -> ShareSettings {
-        let title = project.metadata?.title.nilIfBlank ?? shareRecord?.title ?? sourceURL.deletingPathExtension().lastPathComponent
+        let title = project.metadata?.title.nilIfBlank ?? shareRecord?.title ?? name
         var settings = ShareSettings(title: title, summary: project.metadata?.summary ?? "", defaults: shareCenter.defaults)
         if let record = shareRecord {
             settings.access = record.access

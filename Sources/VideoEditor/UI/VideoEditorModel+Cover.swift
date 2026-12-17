@@ -63,7 +63,7 @@ extension VideoEditorModel {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.jpeg]
         let title = project.metadata?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        panel.nameFieldStringValue = (title.isEmpty ? sourceURL.deletingPathExtension().lastPathComponent : title) + " Cover.jpg"
+        panel.nameFieldStringValue = (title.isEmpty ? name : title) + " Cover.jpg"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
             do {
