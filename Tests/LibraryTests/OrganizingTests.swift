@@ -52,6 +52,16 @@ struct OrganizingTests {
 
         await fixture.library.rename(id, to: "Sales report walkthrough")
         #expect(await fixture.library.recording(forFile: layered)?.customName == "Sales report walkthrough")
+
+        // Another recording with the same file name in another folder: each
+        // is still found by its own file, but the name alone is ambiguous.
+        let elsewhere = fixture.scratch.appendingPathComponent("Elsewhere/Demo.mp4")
+        try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await TestImages.writeMovie(to: elsewhere)
+        let other = try #require(await fixture.library.recordRecording(fileURL: elsewhere))
+        #expect(await fixture.library.recording(forFile: movieURL)?.id == id)
+        #expect(await fixture.library.recording(forFile: elsewhere)?.id == other)
+        #expect(await fixture.library.recording(forFile: layered) == nil)
     }
 
     @Test func tagsAreUniqueSortedAndFilterable() async throws {

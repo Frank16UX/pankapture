@@ -31,6 +31,9 @@ extension VideoEditorModel {
         }
     }
 
-    /// The exported file's name: the recording's name once it has one.
+    /// The exported file's name: the recording's name once it's renamed.
+    /// Until then it's the file's own timestamp, and an export gets a new
+    /// one (the time of the export), as before VE-19: reusing the old
+    /// timestamp would clash with the copy saved when recording.
     var exportBaseName: String? { name == fileName ? nil : name }
 }
