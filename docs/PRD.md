@@ -200,6 +200,7 @@ After the drag, toolbars appear **attached to the selection**: a vertical tools 
 | VE-16 | **Timeline zoom:** ⌘-scroll or pinch over the timeline zooms around the pointer (down to about 1.5 s across); plain scrolling pans once zoomed. A zoom slider with out / in / fit sits in the transport bar (⌘= / ⌘− / ⌘0). A scroller shows where the view is; playback pages the view along; picking an item elsewhere scrolls the timeline to it. | Must | M8 ✅ |
 | VE-17 | **One inspector pane at a time:** a labeled icon rail on the trailing edge switches the panes (Auto-Edit, Transcript, Captions, Background, Zoom, Speed, Camera, Audio, Cuts; ⌘1–⌘9). A dot marks panes with edits in the video. Selecting a zoom, cut, or auto-edit item on the timeline opens the pane that edits it. | Must | M8 ✅ |
 | VE-18 | **Opens at once:** choosing a recording (menu bar, history, notification) shows its editor window right away, as a skeleton of the editor with the recording loading inside it; a status line appears in the preview if loading takes longer than about half a second. A screenshot shows the capture at once while its tools are built. Choosing an item that's already open brings its window forward instead of opening a second one. | Must | M8 ✅ |
+| VE-19 | **Rename from the editor:** the recording's name sits at the start of the editor's toolbar; click it to rename the recording in the capture history (searchable there; the file keeps its name, HI-7). Exports are named after it. | Should | M8 ✅ |
 
 ### 5.10 Capture history (library)
 
@@ -265,6 +266,7 @@ Everything runs on the Mac unless the user configured an AI provider (§5.12). E
 | CAM-5 | **Clean edges:** the person's outline follows their hair and shoulders, without a halo of the old background, and holds still from frame to frame rather than flickering; blur leaves the person out of the blurred background, so their colors don't smear around them. | Must | M8 ✅ |
 | CAM-6 | **Camera layouts over time:** for parts of the video, **Camera Only** (the camera fills the frame, over the screen; with Remove, the person stands over the screen) or **Screen Only** (the camera is hidden). Added at the playhead from a timeline lane or the Camera pane; moved and resized on the lane. The camera eases between layouts. With Show Camera off, Camera Only still shows it, so a video can open full-frame on the camera and continue on the screen alone. | Must | M8 ✅ |
 | CAM-7 | The camera shows from the **first frame** of the recording, never popping in after the screen. Recordings made before this show the camera's first frame until it starts. | Must | M8 ✅ |
+| CAM-8 | The camera **stays in sync** with the screen and voice for the whole recording, through every cut, even with a webcam whose clock drifts. Recordings made before this are corrected in the editor. | Must | M8 ✅ |
 
 ### 5.12 AI providers (bring your own key)
 

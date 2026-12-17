@@ -222,6 +222,11 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **Schema:** `LibrarySchemaV2` adds those attributes (with defaults) and `CaptureFolder`; `LibrarySchemaV1` is the shipped model, frozen in its own file so existing stores are recognized and migrated by a lightweight stage. Future model changes add a V3 the same way.
 - **Drag and drop:** cards also offer `com.franklinperez.pankapture.capture-ids` (declared in Info.plist, own process only) carrying every dragged capture, so dropping on a sidebar folder moves them and on a tag tags them.
 
+**ADR-48: Camera frames are kept on the host clock (CAM-8).**
+- **Why:** a USB webcam started making up its frame times partway through an 18-minute recording (exactly 1/30 s apart from minute 5 on) while delivering a little slower. `CMSyncConvertTime` can't see that, so the camera track fell 2.4 s behind the screen and voice; cuts made it obvious, as the camera showed words that had been cut.
+- **Recording:** `CameraClockAligner` compares each frame's time with when it arrived. The smallest delay over the last 2 s moves with the drift (late deliveries only raise it), so frames keep their own spacing and get an offset that follows it, at most 1% per second, against the floor of the first 2 s.
+- **Older recordings:** `CameraClock.detect` treats a camera track that starts with the screen but ends 0.25 s to 1% early as drifted. The sample index (no frame data) shows where the frame times became exactly regular; the camera keeps time until then and is stretched after it (over the whole recording when there's no long regular run). `CompositionBuilder` reads each kept piece where the camera's clock has that moment and scales it to the piece. On the recording above, lip sync measured within 0.1 s everywhere, from 2.3 s off.
+
 **ADR-34: Prompts and the default provider are chosen by an offline evaluation.** `pankapture-eval` (`make eval`) is a separate executable target, not part of the app bundle. It runs the app's analysis and prompt over labeled recordings kept outside the repo (PRD §11), caching each sample's transcript. It scores mistakes (by overlap, ±0.3 s), content lost, false positives on controls, and pause intent against a pass bar. The report carries a fingerprint of the prompt and schema, so runs can be compared.
 
 ## 3. Module map
