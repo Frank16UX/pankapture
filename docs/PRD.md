@@ -273,6 +273,7 @@ Everything runs on the Mac unless the user configured an AI provider (§5.12). E
 | CAM-5 | **Clean edges:** the person's outline follows their hair and shoulders, without a halo of the old background, and holds still from frame to frame rather than flickering; blur leaves the person out of the blurred background, so their colors don't smear around them. | Must | M8 ✅ |
 | CAM-6 | **Camera layouts over time:** for parts of the video, **Camera Only** (the camera fills the frame, over the screen; with Remove, the person stands over the screen) or **Screen Only** (the camera is hidden). Added at the playhead from a timeline lane or the Camera pane; moved and resized on the lane. The camera eases between layouts. With Show Camera off, Camera Only still shows it, so a video can open full-frame on the camera and continue on the screen alone. | Must | M8 ✅ |
 | CAM-7 | The camera shows from the **first frame** of the recording, never popping in after the screen. Recordings made before this show the camera's first frame until it starts. | Must | M8 ✅ |
+| CAM-9 | **Crop the camera:** choose the part of the webcam picture the camera shows, by dragging a crop over the whole camera frame (it keeps the camera's shape; Reset, Confirm, Discard), or **Center on Face**, which finds the face in a few frames on this Mac and crops to the head and shoulders. The crop holds when the camera fills the frame or changes shape, and the same part of the picture shows whether the camera is mirrored or not. | Should | M8 ✅ |
 
 ### 5.12 AI providers (bring your own key)
 
