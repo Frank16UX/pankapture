@@ -74,6 +74,15 @@ final class CaptureCoordinator {
         videoEditor.onExportFinished = { [weak self] result in
             self?.videoExported(result)
         }
+        // The editor renames recordings where the history keeps names (VE-19).
+        videoEditor.nameLookup = { [weak self] url in
+            guard let recording = await self?.library?.recording(forFile: url) else { return nil }
+            return recording.customName.isEmpty ? (recording.title as NSString).deletingPathExtension : recording.customName
+        }
+        videoEditor.onRename = { [weak self] url, name in
+            guard let library = self?.library, let recording = await library.recording(forFile: url) else { return }
+            await library.rename(recording.id, to: name)
+        }
         CaptureNotifier.shared.onEditRecording = { [weak self] url in
             self?.openRecording(url)
         }

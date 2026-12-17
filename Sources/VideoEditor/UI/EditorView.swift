@@ -16,6 +16,7 @@ struct EditorWindowContent: View {
             }
         }
         .task { await model.load() }
+        .task { await model.loadName() }
     }
 }
 
@@ -40,7 +41,10 @@ struct EditorView: View {
             InspectorView(model: model)
         }
         .frame(minWidth: 1000, minHeight: 600)
-        .navigationTitle(model.sourceURL.deletingPathExtension().lastPathComponent)
+        // The name is shown (and renamed) in the toolbar (VE-19); the window
+        // keeps it as its title for the Window menu and Mission Control.
+        .navigationTitle(model.name)
+        .toolbar(removing: .title)
         .toolbar { toolbarContent }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet(model: model)
@@ -58,6 +62,9 @@ struct EditorView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            RecordingNameField(model: model)
+        }
         ToolbarItemGroup {
             Button("Undo", systemImage: "arrow.uturn.backward", action: model.undo)
                 .disabled(!model.canUndo)
@@ -94,6 +101,55 @@ struct EditorView: View {
 }
 
 /// The editor's layout in placeholder shapes, while the editor is built.
+/// The recording's name at the leading edge of the toolbar (VE-19). Once
+/// the recording is in the capture history, where the name is kept, click
+/// it to rename: Return or clicking away saves, Escape cancels.
+private struct RecordingNameField: View {
+    let model: VideoEditorModel
+    @State private var draft = ""
+    @State private var isEditing = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Group {
+            if isEditing {
+                TextField("Name", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 220, idealWidth: 320)
+                    .focused($isFocused)
+                    .onSubmit(commit)
+                    .onExitCommand { isEditing = false }
+                    .onChange(of: isFocused) { _, focused in if !focused { commit() } }
+                    .accessibilityLabel("Recording name")
+            } else if model.canRename {
+                Button(action: beginEditing) {
+                    Text(model.name).lineLimit(1).truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .help("Rename this recording (the file keeps its name)")
+                .accessibilityLabel("Recording name, \(model.name)")
+                .accessibilityHint("Renames the recording")
+            } else {
+                Text(model.name).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .font(.headline)
+        .padding(.horizontal, PK.Spacing.s)
+    }
+
+    private func beginEditing() {
+        draft = model.name
+        isEditing = true
+        isFocused = true
+    }
+
+    private func commit() {
+        guard isEditing else { return }
+        isEditing = false
+        model.rename(to: draft)
+    }
+}
+
 private struct EditorSkeleton: View {
     let model: VideoEditorModel
 

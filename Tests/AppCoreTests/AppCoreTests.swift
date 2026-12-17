@@ -23,6 +23,15 @@ struct CaptureFileNamerTests {
         }
         #expect(url.lastPathComponent == "Pankapture 2026-10-19 at 14.13.45 (3).png")
     }
+
+    /// A recording's own name (VE-19), made safe for Finder and numbered when taken.
+    @Test func namedURLIsSafeAndUnique() {
+        let directory = URL(fileURLWithPath: "/tmp/captures", isDirectory: true)
+        let url = namer.uniqueURL(in: directory, baseName: "Q4/Q1: sales", fileExtension: "mp4") {
+            $0.lastPathComponent == "Q4-Q1- sales.mp4"
+        }
+        #expect(url.lastPathComponent == "Q4-Q1- sales (2).mp4")
+    }
 }
 
 @Suite("KeyCombo")
