@@ -25,14 +25,83 @@ public struct CameraTrackInfo: Sendable, Equatable {
     /// camera a moment after the screen (an empty edit before it); the
     /// editor shows this frame from the start instead of nothing.
     public let firstFrameTime: Double
+    /// How the track's time relates to the recording's: the same, unless
+    /// the webcam drifted (recordings made before CAM-8).
+    public let clock: CameraClock
 
     public init(trackID: CMPersistentTrackID, size: CGSize, orientation: CGImagePropertyOrientation,
-                timeRange: TimeRange, firstFrameTime: Double? = nil) {
+                timeRange: TimeRange, firstFrameTime: Double? = nil, clock: CameraClock = .inStep) {
         self.trackID = trackID
         self.size = size
         self.orientation = orientation
         self.timeRange = timeRange
         self.firstFrameTime = firstFrameTime ?? timeRange.start
+        self.clock = clock
+    }
+}
+
+/// Where a recording's camera track is, for a time in the recording (CAM-8).
+///
+/// Some webcams start making up their frame times partway through a
+/// recording (exactly one frame interval apart) while really delivering a
+/// little slower. Recordings made before CAM-8 kept those times, so from
+/// then on the camera falls behind: it ends early, and its lips run ahead
+/// of the voice by seconds. The camera keeps time until `driftStart`, then
+/// runs at `scale` camera seconds per recording second.
+public struct CameraClock: Sendable, Equatable {
+    public var driftStart: Double
+    public var scale: Double
+
+    public init(driftStart: Double, scale: Double) {
+        self.driftStart = driftStart
+        self.scale = scale
+    }
+
+    public static let inStep = CameraClock(driftStart: 0, scale: 1)
+
+    public var isInStep: Bool { abs(scale - 1) < 1e-9 }
+
+    public func cameraTime(at recordingTime: Double) -> Double {
+        recordingTime <= driftStart ? recordingTime : driftStart + (recordingTime - driftStart) * scale
+    }
+
+    public func recordingTime(at cameraTime: Double) -> Double {
+        cameraTime <= driftStart || scale <= 0 ? cameraTime : driftStart + (cameraTime - driftStart) / scale
+    }
+
+    /// A camera track that starts with the screen but ends before it drifted.
+    /// A gap under `minimumGap` is the usual stop latency; one over 1% of the
+    /// length isn't drift (the camera stopped). `regularSince`: where the
+    /// track's frame times became exactly regular, i.e. made up; the drift
+    /// is spread over the rest. Without it, over the whole recording.
+    static func detect(cameraEnd: Double, firstFrameTime: Double, screenEnd: Double, regularSince: Double? = nil) -> CameraClock {
+        let gap = screenEnd - cameraEnd
+        guard cameraEnd > 0, firstFrameTime < 0.5, gap > minimumGap, gap < screenEnd * 0.01 else { return .inStep }
+        if let start = regularSince, start > 0, cameraEnd - start >= minimumRegularRun {
+            return CameraClock(driftStart: start, scale: (cameraEnd - start) / (screenEnd - start))
+        }
+        return CameraClock(driftStart: 0, scale: cameraEnd / screenEnd)
+    }
+
+    static let minimumGap = 0.25
+    /// Shorter runs of regular frame times happen by chance.
+    static let minimumRegularRun = 60.0
+
+    /// Where the frame times (`sorted`, presentation order) start running
+    /// exactly regular to the end: every interval a whole number of the most
+    /// common recent one. `nil` if they never do.
+    static func regularSince(_ sorted: [CMTime]) -> CMTime? {
+        guard sorted.count > 2 else { return nil }
+        let tail = sorted.suffix(300)
+        let counts = Dictionary(zip(tail, tail.dropFirst()).map { ($1 - $0, 1) }, uniquingKeysWith: +)
+        guard let base = counts.filter({ $0.key > .zero }).max(by: { $0.value < $1.value })?.key, base.value > 0 else { return nil }
+        var index = sorted.count - 1
+        while index > 1 {
+            let interval = sorted[index] - sorted[index - 1]
+            guard interval.timescale == base.timescale, interval.value > 0, interval.value % base.value == 0 else { break }
+            index -= 1
+        }
+        return sorted[index]
     }
 }
 
@@ -165,10 +234,21 @@ public struct SourceMedia: Sendable {
             default: size
             }
             let firstFrame = segments.first { !$0.isEmpty }?.timeMapping.target.start.seconds
+            let firstFrameTime = firstFrame.flatMap { $0.isFinite ? $0 : nil } ?? range.start.seconds
+            var clock = CameraClock.detect(cameraEnd: range.end.seconds, firstFrameTime: firstFrameTime, screenEnd: editable)
+            if !clock.isInStep {
+                // Only drifted-looking tracks pay for reading the sample index
+                // (milliseconds: no frame data is read).
+                let regular = await Self.regularFrameTimesStart(of: cameraTrack, segments: segments)
+                clock = CameraClock.detect(cameraEnd: range.end.seconds, firstFrameTime: firstFrameTime,
+                                           screenEnd: editable, regularSince: regular)
+                Log.editor.info("Camera drifted: in step until \(clock.driftStart, format: .fixed(precision: 1)) s, then \(clock.scale, format: .fixed(precision: 5))×")
+            }
             camera = CameraTrackInfo(
                 trackID: cameraTrack.trackID, size: upright, orientation: orientation,
                 timeRange: TimeRange(start: range.start.seconds, end: range.end.seconds),
-                firstFrameTime: firstFrame.flatMap { $0.isFinite ? $0 : nil }
+                firstFrameTime: firstFrameTime,
+                clock: clock
             )
         }
 
@@ -200,6 +280,22 @@ public struct SourceMedia: Sendable {
         var camera: AVAssetTrack?
         if let info = self.camera { camera = try await asset.loadTrack(withTrackID: info.trackID) }
         return LoadedTracks(video: video, audio: audio, camera: camera)
+    }
+
+    /// Where `track`'s frame times start running exactly regular to the end
+    /// (`CameraClock.regularSince`), as track time. Reads the sample index
+    /// only; `nil` for tracks edited into more than one piece.
+    static func regularFrameTimesStart(of track: AVAssetTrack, segments: [AVAssetTrackSegment]) async -> Double? {
+        let pieces = segments.filter { !$0.isEmpty }
+        guard pieces.count == 1, let mapping = pieces.first?.timeMapping,
+              (try? await track.load(.canProvideSampleCursors)) == true,
+              let cursor = track.makeSampleCursorAtFirstSampleInDecodeOrder() else { return nil }
+        var times = [cursor.presentationTimeStamp]
+        while cursor.stepInDecodeOrder(byCount: 1) == 1 { times.append(cursor.presentationTimeStamp) }
+        times.sort { $0 < $1 }
+        guard let media = CameraClock.regularSince(times) else { return nil }
+        let trackTime = (media - mapping.source.start + mapping.target.start).seconds
+        return trackTime.isFinite ? trackTime : nil
     }
 
     static func orientation(for transform: CGAffineTransform) -> CGImagePropertyOrientation {

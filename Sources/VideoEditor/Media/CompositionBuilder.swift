@@ -168,26 +168,9 @@ public enum CompositionBuilder {
                 let offset = cmTime(range.start) - cmTime(segment.source.start)
                 try videoTrack.insertTimeRange(cmRange(range), of: tracks.video, at: pieceStart + offset)
             }
-            if let cameraTrack, let camera = tracks.camera, let info = source.camera,
-               var range = segment.source.intersection(info.timeRange)?.intersection(TimeRange(start: 0, end: source.duration)) {
-                // A camera that started after the screen shows its first frame
-                // until then, rather than popping in late (CAM-7). That covers
-                // every kept part before it, including segments ending before it.
-                if range.start < info.firstFrameTime {
-                    let holdEnd = min(range.end, info.firstFrameTime)
-                    let at = pieceStart + cmTime(range.start) - cmTime(segment.source.start)
-                    let hold = cmTime(holdEnd) - cmTime(range.start)
-                    if hold > .zero {
-                        let firstFrame = CMTimeRange(start: cmTime(info.firstFrameTime), duration: CMTime(value: 1, timescale: 600))
-                        try cameraTrack.insertTimeRange(firstFrame, of: camera, at: at)
-                        cameraTrack.scaleTimeRange(CMTimeRange(start: at, duration: firstFrame.duration), toDuration: hold)
-                    }
-                    range.start = holdEnd
-                }
-                if range.end > range.start {
-                    let offset = cmTime(range.start) - cmTime(segment.source.start)
-                    try cameraTrack.insertTimeRange(cmRange(range), of: camera, at: pieceStart + offset)
-                }
+            if let cameraTrack, let camera = tracks.camera, let info = source.camera {
+                try insertCamera(info, of: camera, into: cameraTrack, for: segment.source,
+                                 at: pieceStart, sourceDuration: source.duration)
             }
             for audio in audioTracks {
                 // Never past the last video frame (see `SourceMedia.duration`).
@@ -274,6 +257,55 @@ public enum CompositionBuilder {
             cameraTrackID: cameraTrack?.trackID,
             hasAudibleAudio: audioTracks.contains { $0.volume > 0 }
         )
+    }
+
+    /// Inserts the camera for one kept piece of the recording (`piece`, in
+    /// recording time), at `pieceStart` in the composition: the same cut as
+    /// the screen. A drifted camera (CAM-8) is read where its own clock has
+    /// that moment and stretched back to the piece's length, so the camera
+    /// stays on the voice through every cut.
+    private static func insertCamera(
+        _ info: CameraTrackInfo,
+        of camera: AVAssetTrack,
+        into track: AVMutableCompositionTrack,
+        for piece: TimeRange,
+        at pieceStart: CMTime,
+        sourceDuration: Double
+    ) throws {
+        let clock = info.clock
+        let covered = TimeRange(start: clock.recordingTime(at: info.timeRange.start), end: clock.recordingTime(at: info.timeRange.end))
+        guard var range = piece.intersection(covered)?.intersection(TimeRange(start: 0, end: sourceDuration)) else { return }
+        func at(_ time: Double) -> CMTime { pieceStart + cmTime(time) - cmTime(piece.start) }
+
+        // A camera that started after the screen shows its first frame
+        // until then, rather than popping in late (CAM-7). That covers
+        // every kept part before it, including segments ending before it.
+        let firstFrameTime = clock.recordingTime(at: info.firstFrameTime)
+        if range.start < firstFrameTime {
+            let holdEnd = min(range.end, firstFrameTime)
+            let hold = cmTime(holdEnd) - cmTime(range.start)
+            if hold > .zero {
+                let firstFrame = CMTimeRange(start: cmTime(info.firstFrameTime), duration: CMTime(value: 1, timescale: 600))
+                try track.insertTimeRange(firstFrame, of: camera, at: at(range.start))
+                track.scaleTimeRange(CMTimeRange(start: at(range.start), duration: firstFrame.duration), toDuration: hold)
+            }
+            range.start = holdEnd
+        }
+        guard range.end > range.start else { return }
+
+        // In step before the drift starts, stretched after it.
+        var parts = [range]
+        if !clock.isInStep, range.start < clock.driftStart, clock.driftStart < range.end {
+            parts = [TimeRange(start: range.start, end: clock.driftStart), TimeRange(start: clock.driftStart, end: range.end)]
+        }
+        for part in parts {
+            let cameraRange = CMTimeRange(start: cmTime(clock.cameraTime(at: part.start)), end: cmTime(clock.cameraTime(at: part.end)))
+            let duration = cmTime(part.end) - cmTime(part.start)
+            try track.insertTimeRange(cameraRange, of: camera, at: at(part.start))
+            if cameraRange.duration != duration {
+                track.scaleTimeRange(CMTimeRange(start: at(part.start), duration: cameraRange.duration), toDuration: duration)
+            }
+        }
     }
 
     /// The video composition for `plan` over a composition whose video track is
