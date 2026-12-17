@@ -4,8 +4,14 @@ import Synchronization
 
 /// Where exports go: the user's save folder, named like every other capture.
 public enum ExportDestination {
-    public static func newFileURL(for format: ExportFormat, date: Date = Date(), defaults: UserDefaults = .standard) throws -> URL {
+    /// - Parameter name: the recording's name (VE-19); `nil` names the file
+    ///   by date like every other capture.
+    public static func newFileURL(for format: ExportFormat, named name: String? = nil, date: Date = Date(),
+                                  defaults: UserDefaults = .standard) throws -> URL {
         let directory = try AppPaths.ensure(Preferences.saveDirectory(in: defaults))
+        if let name, !name.isEmpty {
+            return CaptureFileNamer().uniqueURL(in: directory, baseName: name, fileExtension: format.fileExtension)
+        }
         return CaptureFileNamer().uniqueURL(in: directory, for: date, fileExtension: format.fileExtension)
     }
 }

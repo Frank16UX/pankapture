@@ -18,6 +18,12 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
     /// Called on the main actor whenever an export from any editor window
     /// completes (e.g. to record it in the capture history).
     public var onExportFinished: ((VideoExportResult) -> Void)?
+    /// The name an opened recording goes by in the capture history, `nil`
+    /// if it isn't there (VE-19). With it, the editor's title shows that
+    /// name and can rename it.
+    public var nameLookup: (@MainActor (URL) async -> String?)?
+    /// Saves a recording's new name (empty = back to the file name).
+    public var onRename: (@MainActor (URL, String) async -> Void)?
 
     private struct Entry {
         let window: NSWindow
@@ -78,6 +84,8 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
 
         let model = VideoEditorModel(url: key)
         model.onExportFinished = { [weak self] result in self?.onExportFinished?(result) }
+        model.nameLookup = nameLookup
+        model.onRename = onRename
         model.isEditorMounted = Self.isEditorWarm
 
         let hosting = NSHostingController(rootView: EditorWindowContent(model: model))
@@ -233,7 +241,7 @@ public final class VideoEditorWindowController: NSObject, NSWindowDelegate {
 
     private static func unsavedChangesAlert(for model: VideoEditorModel) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = "Save your edits to “\(model.sourceURL.deletingPathExtension().lastPathComponent)”?"
+        alert.messageText = "Save your edits to “\(model.name)”?"
         alert.informativeText = "Saved edits come back the next time you open this recording. If you don't save, they're lost."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Don't Save")
