@@ -54,6 +54,8 @@ public enum PK {
         public static let floatingPanelWidth: CGFloat = 248
         /// A sheet listing many rows to choose from (the model browser).
         public static let listSheetSize = CGSize(width: 640, height: 520)
+        /// The sheet that crops the camera picture (the whole frame, large).
+        public static let cropSheetSize = CGSize(width: 760, height: 600)
         /// The Settings window: wide enough that all ten tabs fit in its
         /// toolbar (ones that don't fit move to an overflow menu).
         public static let settingsWidth: CGFloat = 720

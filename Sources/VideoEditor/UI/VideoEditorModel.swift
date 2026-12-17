@@ -97,6 +97,9 @@ final class VideoEditorModel {
     /// The clip Sync to Recording is matching (MD-5), and what it last said.
     var syncingClipID: MediaClip.ID?
     var syncMessage: String?
+    /// Center on Face is looking at the camera (CAM-9), and what it last said.
+    var isFindingFace = false
+    var faceMessage: String?
 
     private(set) var filmstrip: [FilmstripFrame] = []
     private(set) var waveforms: [CMPersistentTrackID: Waveform] = [:]
