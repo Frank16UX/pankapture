@@ -2,6 +2,7 @@ import AppCore
 import AppKit
 import AVFoundation
 import QuartzCore
+import Synchronization
 
 /// Floating webcam bubble (REC-10). On screen it's a live preview; the
 /// recording gets the camera as its own track (ADR-25) through
@@ -298,30 +299,36 @@ extension WebcamBubble: RecordingCameraSource {
 }
 
 /// Forwards camera frames, converted to the host clock (the screen samples'
-/// clock), to the recording writer.
+/// clock) and kept from drifting off it (CAM-8), to the recording writer.
 ///
-/// `@unchecked Sendable`: immutable after `init`; `CMClock` is a thread-safe
-/// CF type, and AVFoundation calls the delegate on the writer's serial queue.
+/// `@unchecked Sendable`: immutable after `init` apart from the aligner,
+/// which a `Mutex` guards; `CMClock` is a thread-safe CF type, and
+/// AVFoundation calls the delegate on the writer's serial queue.
 private final class CameraFrameDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let clock: CMClock?
     private let handler: @Sendable (CMSampleBuffer) -> Void
+    private let aligner = Mutex(CameraClockAligner())
 
     init(clock: CMClock?, handler: @escaping @Sendable (CMSampleBuffer) -> Void) {
         self.clock = clock
         self.handler = handler
     }
 
-    /// The same handler on a new session's clock (the camera was switched mid-recording).
+    /// The same handler on a new session's clock (the camera was switched
+    /// mid-recording). The new camera's drift is learned afresh.
     func rebound(to clock: CMClock?) -> CameraFrameDelegate {
         CameraFrameDelegate(clock: clock, handler: handler)
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let host = CMClockGetHostTimeClock()
-        guard let clock, !CFEqual(clock, host) else { return handler(sampleBuffer) }
+        let arrival = CMClockGetTime(host)
         let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        let hostTime = CMSyncConvertTime(time, from: clock, to: host)
-        guard hostTime.isValid, let converted = AudioBuffers.retimed(sampleBuffer, by: time - hostTime) else { return }
+        var hostTime = time
+        if let clock, !CFEqual(clock, host) { hostTime = CMSyncConvertTime(time, from: clock, to: host) }
+        guard hostTime.isValid else { return }
+        let aligned = aligner.withLock { $0.aligned(hostTime, arrival: arrival) }
+        guard let converted = AudioBuffers.retimed(sampleBuffer, by: time - aligned) else { return }
         handler(converted)
     }
 }
