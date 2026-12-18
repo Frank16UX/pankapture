@@ -244,6 +244,24 @@ actor LibraryStore: ModelActor {
         try item(id: id)?.snapshot(files: files)
     }
 
+    /// The newest recording or GIF saved as `url`, else the only one saved
+    /// under its file name (the video editor opens a camera recording's
+    /// layered original, which has the saved copy's name). Two saved under
+    /// that name in different folders can't be told apart: none is found.
+    func snapshot(forFile url: URL) throws -> CaptureSnapshot? {
+        let descriptor = FetchDescriptor<CaptureItem>(
+            predicate: #Predicate { $0.exportURL != nil },
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        let items = try modelContext.fetch(descriptor).filter { $0.kind.isVideoLike }
+        let target = url.standardizedFileURL
+        if let exact = items.first(where: { $0.exportURL?.standardizedFileURL == target }) {
+            return exact.snapshot(files: files)
+        }
+        let named = items.filter { $0.exportURL?.lastPathComponent == url.lastPathComponent }
+        return named.count == 1 ? named[0].snapshot(files: files) : nil
+    }
+
     func search(_ query: LibraryQuery) throws -> [CaptureSnapshot] {
         var descriptor = FetchDescriptor<CaptureItem>(predicate: Self.predicate(for: query), sortBy: Self.sortDescriptors(for: query.sort))
         if let limit = query.limit { descriptor.fetchLimit = limit }

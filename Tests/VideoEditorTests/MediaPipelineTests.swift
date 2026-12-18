@@ -71,6 +71,76 @@ struct MediaPipelineTests {
         #expect(trimmedTrack.segments.allSatisfy { !$0.isEmpty })
     }
 
+    /// A camera that ends early by a drift-sized gap is read as drifted
+    /// (CAM-8); stop latency, a late start, or a camera that stopped isn't.
+    @Test func cameraDriftIsRecognized() {
+        // The 18-minute recording whose camera fell 2.4 s behind from 278.7 s.
+        let drifted = CameraClock.detect(cameraEnd: 1_109.31, firstFrameTime: 0, screenEnd: 1_111.73, regularSince: 278.7)
+        #expect(drifted.driftStart == 278.7)
+        #expect(abs(drifted.cameraTime(at: 1_111.73) - 1_109.31) < 1e-9)
+        #expect(drifted.cameraTime(at: 100) == 100)
+        #expect(abs(drifted.recordingTime(at: drifted.cameraTime(at: 700)) - 700) < 1e-9)
+        // A regular run too short to tell spreads it over the whole recording.
+        let spread = CameraClock.detect(cameraEnd: 1_109.31, firstFrameTime: 0, screenEnd: 1_111.73, regularSince: 1_080)
+        #expect(spread.driftStart == 0)
+        #expect(CameraClock.detect(cameraEnd: 599.9, firstFrameTime: 0, screenEnd: 600).isInStep)
+        #expect(CameraClock.detect(cameraEnd: 598, firstFrameTime: 2, screenEnd: 600).isInStep)
+        #expect(CameraClock.detect(cameraEnd: 400, firstFrameTime: 0, screenEnd: 600).isInStep)
+    }
+
+    /// Made-up frame times are exactly one interval apart (or whole
+    /// multiples, for dropped frames); real ones jitter.
+    @Test func regularFrameTimesAreFound() throws {
+        var ticks: [Int64] = [0, 19, 40, 61, 80, 99, 120]  // jittery, 600 ticks/s
+        var next: Int64 = 140
+        for index in 0..<100 { ticks.append(next); next += index == 50 ? 40 : 20 }
+        let times = ticks.map { CMTime(value: $0, timescale: 600) }
+        let start = try #require(CameraClock.regularSince(times))
+        #expect(start == CMTime(value: 120, timescale: 600))
+    }
+
+    /// Every kept piece takes the camera from the same moment as the screen,
+    /// read on the camera's drifted clock and stretched to the piece (CAM-8).
+    @Test func driftedCameraFollowsTheScreenThroughCuts() async throws {
+        let directory = try TestMovie.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try await TestMovie.make(.init(duration: 2, cameraColor: (0, 255, 0)), in: directory)
+        let loaded = try await SourceMedia.load(url: url)
+        let camera = try #require(loaded.camera)
+        let clock = CameraClock(driftStart: 0.25, scale: 0.9)
+        let source = SourceMedia(
+            url: loaded.url, asset: loaded.asset, duration: loaded.duration, videoTrackID: loaded.videoTrackID,
+            videoTimeRange: loaded.videoTimeRange, size: loaded.size, orientation: loaded.orientation,
+            preferredTransform: loaded.preferredTransform, frameRate: loaded.frameRate,
+            videoBitrate: loaded.videoBitrate, audioTracks: loaded.audioTracks,
+            camera: CameraTrackInfo(trackID: camera.trackID, size: camera.size, orientation: camera.orientation,
+                                    timeRange: TimeRange(start: 0, end: clock.cameraTime(at: 2)), firstFrameTime: 0, clock: clock)
+        )
+
+        var project = VideoEditProject(sourceURL: url, sourceDuration: source.duration)
+        let added = project.addCut(TimeRange(start: 0.5, end: 1.0))
+        #expect(added)
+        project.camera = .standard
+        let edit = try await CompositionBuilder.build(source: source, project: project, options: .init())
+        let videoTracks = edit.composition.tracks(withMediaType: .video)
+        let screen = try #require(videoTracks.first { $0.trackID != edit.cameraTrackID && $0.trackID != edit.backgroundTrackID })
+        let track = try #require(videoTracks.first { $0.trackID == edit.cameraTrackID })
+        let pieces = track.segments.filter { !$0.isEmpty }
+        // Before the drift, after it up to the cut, after the cut.
+        #expect(pieces.count == 3)
+        for piece in pieces {
+            let output = piece.timeMapping.target
+            // The screen's source time at the same output time…
+            let screenPiece = try #require(screen.segments.first { $0.timeMapping.target.containsTime(output.start) })
+            let recordingStart = screenPiece.timeMapping.source.start + (output.start - screenPiece.timeMapping.target.start)
+            let recordingEnd = recordingStart + output.duration
+            // …is where the camera is read, on its own clock.
+            #expect(abs(piece.timeMapping.source.start.seconds - clock.cameraTime(at: recordingStart.seconds)) < 0.002)
+            #expect(abs(piece.timeMapping.source.end.seconds - clock.cameraTime(at: recordingEnd.seconds)) < 0.002)
+        }
+        #expect(abs(track.timeRange.end.seconds - edit.duration) < 0.01)
+    }
+
     @Test func mutedTracksAreLeftOutOfExports() async throws {
         let directory = try TestMovie.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

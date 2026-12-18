@@ -42,6 +42,10 @@ public struct CameraOverlay: Codable, Hashable, Sendable {
     public var isMirrored: Bool
     /// Blur, replace, or remove what's behind the person (PRD CAM-1).
     public var background: CameraBackground
+    /// The part of the webcam picture to show, normalized to the upright,
+    /// unmirrored picture (top-left origin); `nil` shows the middle (CAM-9).
+    /// See `CameraFraming`.
+    public var crop: CGRect?
 
     public init(
         isVisible: Bool = true,
@@ -50,7 +54,8 @@ public struct CameraOverlay: Codable, Hashable, Sendable {
         shape: Shape = .circle,
         roundness: Double = CameraOverlay.defaultRoundness,
         isMirrored: Bool = true,
-        background: CameraBackground = CameraBackground()
+        background: CameraBackground = CameraBackground(),
+        crop: CGRect? = nil
     ) {
         self.isVisible = isVisible
         self.center = center
@@ -59,6 +64,7 @@ public struct CameraOverlay: Codable, Hashable, Sendable {
         self.roundness = roundness
         self.isMirrored = isMirrored
         self.background = background
+        self.crop = crop
     }
 
     /// Where the bubble was on screen while recording.
@@ -72,10 +78,10 @@ public struct CameraOverlay: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case isVisible, center, size, shape, roundness, isMirrored, background
+        case isVisible, center, size, shape, roundness, isMirrored, background, crop
     }
 
-    /// Projects saved before `roundness` or `background` existed still open.
+    /// Projects saved before `roundness`, `background` or `crop` existed still open.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         isVisible = try container.decode(Bool.self, forKey: .isVisible)
@@ -85,6 +91,7 @@ public struct CameraOverlay: Codable, Hashable, Sendable {
         roundness = try container.decodeIfPresent(Double.self, forKey: .roundness) ?? Self.defaultRoundness
         isMirrored = try container.decode(Bool.self, forKey: .isMirrored)
         background = try container.decodeIfPresent(CameraBackground.self, forKey: .background) ?? CameraBackground()
+        crop = try container.decodeIfPresent(CGRect.self, forKey: .crop)
     }
 
     /// Corner radius for a layer of `size`, in the same units.

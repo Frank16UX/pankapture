@@ -355,6 +355,17 @@ Answers are checked: schema, word ranges, overlaps, and a cap of 35% removed. An
 - **API contract:** the Swift client and the site share a versioned JSON API (SHARING §6), tested on both sides against the same fixture files.
 - **Why one repo:** one pull request can change both sides of the upload API. The repo is public, so the site keeps no secrets in code; they all live in Cloudflare and GitHub environment secrets.
 
+**ADR-56: A camera crop is the part that must show, stored against the unmirrored picture.**
+- **Model (CAM-9):** `CameraOverlay.crop`, a rect normalized to the upright, **unmirrored** webcam picture (top-left origin), or `nil` for the middle. Unmirrored, so turning Mirror on or off keeps the same part of the person; the renderer flips it when the picture is mirrored. Older projects decode without one.
+- **Rendering:** `CameraFraming.region` gives the part of the picture to draw for the layer's aspect at that moment: the smallest rect of that aspect covering the crop, centered on it, shrunk to fit the picture and moved inside it. A shape change or a Camera Only layout (ADR-43) therefore never cuts into the crop; at full frame it shows more around it. The background effect still runs on the whole frame first, so the person matte sees all of them. Imported camera clips aren't cropped.
+- **Face:** `CameraFaceFinder` reads nine frames spread over the camera track (scaled to 640 px wide) and runs Vision's face rectangles on this Mac; `CameraFraming.faceCrop` takes the median face, so one frame looking away doesn't move it, and crops 2.6 face heights tall with the face a little above the middle. One crop for the whole recording: following the face frame by frame would need smoothing and a per-frame detector in the compositor, and a fixed crop doesn't wobble.
+- **Editing:** the Camera pane's Framing section and a sheet that shows the whole frame at the playhead with the crop in the layer's shape; it keeps the shape's aspect and commits one undo step on Confirm.
+
+**ADR-57: Camera frames are kept on the host clock (CAM-8).**
+- **Why:** a USB webcam started making up its frame times partway through an 18-minute recording (exactly 1/30 s apart from minute 5 on) while delivering a little slower. `CMSyncConvertTime` can't see that, so the camera track fell 2.4 s behind the screen and voice; cuts made it obvious, as the camera showed words that had been cut.
+- **Recording:** `CameraClockAligner` compares each frame's time with when it arrived. The smallest delay over the last 2 s moves with the drift (late deliveries only raise it), so frames keep their own spacing and get an offset that follows it, at most 1% per second, against the floor of the first 2 s.
+- **Older recordings:** `CameraClock.detect` treats a camera track that starts with the screen but ends 0.25 s to 1% early as drifted. The sample index (no frame data) shows where the frame times became exactly regular; the camera keeps time until then and is stretched after it (over the whole recording when there's no long regular run). `CompositionBuilder` reads each kept piece where the camera's clock has that moment and scales it to the piece. On the recording above, lip sync measured within 0.1 s everywhere, from 2.3 s off.
+
 ## 3. Module map
 
 ```

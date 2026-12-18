@@ -25,7 +25,18 @@ public struct CaptureFileNamer: Sendable {
         fileExtension: String,
         fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }
     ) -> URL {
-        let base = baseName(for: date)
+        uniqueURL(in: directory, baseName: baseName(for: date), fileExtension: fileExtension, fileExists: fileExists)
+    }
+
+    /// `base` as a file name in `directory` (slashes and colons, which
+    /// Finder can't show, become dashes), numbered if it's taken.
+    public func uniqueURL(
+        in directory: URL,
+        baseName name: String,
+        fileExtension: String,
+        fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }
+    ) -> URL {
+        let base = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         var candidate = directory.appendingPathComponent(base).appendingPathExtension(fileExtension)
         var counter = 2
         while fileExists(candidate) {

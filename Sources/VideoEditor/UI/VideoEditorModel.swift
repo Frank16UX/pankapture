@@ -97,6 +97,9 @@ final class VideoEditorModel {
     /// The clip Sync to Recording is matching (MD-5), and what it last said.
     var syncingClipID: MediaClip.ID?
     var syncMessage: String?
+    /// Center on Face is looking at the camera (CAM-9), and what it last said.
+    var isFindingFace = false
+    var faceMessage: String?
 
     private(set) var filmstrip: [FilmstripFrame] = []
     private(set) var waveforms: [CMPersistentTrackID: Waveform] = [:]
@@ -186,6 +189,17 @@ final class VideoEditorModel {
     @ObservationIgnored var autoEditGeneration = 0
     @ObservationIgnored var chapterTask: Task<Void, Never>?
 
+    /// What the recording is called (VE-19): its name in the capture history
+    /// once that's looked up, else the file name. The window's title.
+    var name: String
+    /// The recording is in the capture history, so it can be renamed there.
+    var canRename = false
+    /// The recording's name in the capture history; `nil` when it isn't in it.
+    @ObservationIgnored var nameLookup: (@MainActor (URL) async -> String?)?
+    /// Saves a new name in the capture history (empty = the file name).
+    @ObservationIgnored var onRename: (@MainActor (URL, String) async -> Void)?
+    @ObservationIgnored var renameTask: Task<Void, Never>?
+
     @ObservationIgnored var onExportFinished: ((VideoExportResult) -> Void)?
     /// Called when `hasUnsavedChanges` flips (the window's edited dot).
     @ObservationIgnored var onUnsavedChangesChanged: ((Bool) -> Void)?
@@ -213,6 +227,7 @@ final class VideoEditorModel {
 
     init(url: URL, store: ProjectStore = ProjectStore()) {
         sourceURL = url
+        name = url.deletingPathExtension().lastPathComponent
         self.store = store
         let empty = VideoEditProject(sourceURL: url, sourceDuration: 0)
         project = empty
@@ -1137,7 +1152,7 @@ final class VideoEditorModel {
         let settings = override ?? exportSettings
         let url: URL
         do {
-            url = try destination ?? ExportDestination.newFileURL(for: settings.format)
+            url = try destination ?? ExportDestination.newFileURL(for: settings.format, named: exportBaseName)
         } catch {
             exportState = .failed(error.localizedDescription)
             return nil

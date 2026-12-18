@@ -715,6 +715,7 @@ private struct SpeedSection: View {
 /// The webcam layer (ADR-25): only for recordings with a camera track.
 private struct CameraSection: View {
     @Bindable var model: VideoEditorModel
+    @State private var isCropping = false
 
     private var camera: CameraOverlay { model.project.camera ?? .standard }
     /// Shown somewhere: as usual, or where a layout fills the frame with it.
@@ -759,6 +760,9 @@ private struct CameraSection: View {
             Toggle("Mirror", isOn: Binding(get: { camera.isMirrored }, set: { value in set { $0.isMirrored = value } }))
                 .disabled(!showsCamera)
         }
+        if model.canFrameCamera {
+            framing
+        }
         if model.isAutoEditAvailable {
             Section("Background") {
                 CameraBackgroundControls(
@@ -786,6 +790,35 @@ private struct CameraSection: View {
             }
             .disabled(!camera.isVisible)
         }
+    }
+}
+
+extension CameraSection {
+    /// Which part of the webcam picture shows (CAM-9).
+    private var framing: some View {
+        Section("Framing") {
+            Group {
+                Button("Crop Camera…", systemImage: "crop") { isCropping = true }
+                HStack {
+                    Button("Center on Face", systemImage: "person.crop.square") {
+                        Task { await model.centerCameraOnFace() }
+                    }
+                    .disabled(model.isFindingFace)
+                    if model.isFindingFace { ProgressView().controlSize(.small) }
+                }
+                if camera.crop != nil {
+                    Button("Show Whole Camera", systemImage: "arrow.counterclockwise") { model.setCameraCrop(nil) }
+                }
+                if let message = model.faceMessage {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Crop to the part of the camera to show, or center it on your face. Faces are found on this Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .disabled(!showsCamera)
+        }
+        .sheet(isPresented: $isCropping) { CameraCropSheet(model: model) }
     }
 }
 

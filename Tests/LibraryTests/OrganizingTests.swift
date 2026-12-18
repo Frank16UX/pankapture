@@ -35,6 +35,35 @@ struct OrganizingTests {
         #expect(try #require(await fixture.library.item(id: id)).customName.isEmpty)
     }
 
+    /// The video editor finds a recording by its saved file, or by the name
+    /// its layered original shares with it (VE-19), and renames it there.
+    @Test func recordingIsFoundByItsFile() async throws {
+        let fixture = try LibraryFixture()
+        defer { fixture.cleanUp() }
+        let movieURL = fixture.scratch.appendingPathComponent("Demo.mp4")
+        try await TestImages.writeMovie(to: movieURL)
+        let id = try #require(await fixture.library.recordRecording(fileURL: movieURL))
+        _ = try await screenshot(fixture)
+
+        #expect(await fixture.library.recording(forFile: movieURL)?.id == id)
+        let layered = fixture.scratch.appendingPathComponent("Sources/Demo.mp4")
+        #expect(await fixture.library.recording(forFile: layered)?.id == id)
+        #expect(await fixture.library.recording(forFile: fixture.scratch.appendingPathComponent("Other.mp4")) == nil)
+
+        await fixture.library.rename(id, to: "Sales report walkthrough")
+        #expect(await fixture.library.recording(forFile: layered)?.customName == "Sales report walkthrough")
+
+        // Another recording with the same file name in another folder: each
+        // is still found by its own file, but the name alone is ambiguous.
+        let elsewhere = fixture.scratch.appendingPathComponent("Elsewhere/Demo.mp4")
+        try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await TestImages.writeMovie(to: elsewhere)
+        let other = try #require(await fixture.library.recordRecording(fileURL: elsewhere))
+        #expect(await fixture.library.recording(forFile: movieURL)?.id == id)
+        #expect(await fixture.library.recording(forFile: elsewhere)?.id == other)
+        #expect(await fixture.library.recording(forFile: layered) == nil)
+    }
+
     @Test func tagsAreUniqueSortedAndFilterable() async throws {
         let fixture = try LibraryFixture()
         defer { fixture.cleanUp() }

@@ -349,6 +349,13 @@ public final class CaptureLibrary {
 
     // MARK: Organizing (HI-7…HI-9)
 
+    /// The recording or GIF in the library saved as `url` (or under its file
+    /// name), e.g. so the video editor can show and change its name (VE-19).
+    public func recording(forFile url: URL) async -> CaptureSnapshot? {
+        guard settings.isEnabled else { return nil }
+        return try? await store().snapshot(forFile: url)
+    }
+
     /// Names an item in the library (HI-7). An empty name goes back to the file
     /// name. The file on disk keeps its name.
     public func rename(_ id: UUID, to name: String) async {

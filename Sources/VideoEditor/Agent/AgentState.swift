@@ -12,7 +12,6 @@ extension VideoEditorModel {
 
     func recordingSummary() -> AgentToolResult {
         let time = editedTime
-        let name = sourceURL.deletingPathExtension().lastPathComponent
         var facts = ["\(time.duration.clockText) long (\(duration.clockText) recorded)"]
         var structured: JSONValue = [
             "name": .string(name),
